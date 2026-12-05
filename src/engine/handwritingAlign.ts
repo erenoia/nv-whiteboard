@@ -109,91 +109,40 @@ function weightedMedian(items: readonly { value: number; weight: number }[]): nu
   return sorted[sorted.length - 1].value;
 }
 
-/**
- * Estimates gentle baseline slope across wide multi-letter single strokes using
- * horizontal column midpoints. Returns 0 unless there is a clear, steady tilt.
- */
-function estimateWideStrokeTiltRad(stroke: StrokeElement, width: number, height: number): number {
-  if (width < Math.max(64, height * 2.1) || stroke.points.length < 10) return 0;
-
-  let minX = Infinity;
-  let maxX = -Infinity;
-  for (const [x] of stroke.points) {
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-  }
-  const spanX = maxX - minX;
-  if (spanX < 64) return 0;
-
-  const binCount = 8;
-  const binYs: number[][] = Array.from({ length: binCount }, () => []);
-  for (const [x, y] of stroke.points) {
-    const bin = Math.min(binCount - 1, Math.floor(((x - minX) / spanX) * binCount));
-    binYs[bin].push(y);
-  }
-
-  const samples: { x: number; y: number }[] = [];
-  for (let i = 0; i < binCount; i++) {
-    if (binYs[i].length === 0) continue;
-    const binX = minX + ((i + 0.5) / binCount) * spanX;
-    samples.push({ x: binX, y: medianNumber(binYs[i], 0.5) });
-  }
-  if (samples.length < 4) return 0;
-
-  let sumX = 0;
-  let sumY = 0;
-  for (const p of samples) {
-    sumX += p.x;
-    sumY += p.y;
-  }
-  const meanX = sumX / samples.length;
-  const meanY = sumY / samples.length;
-
-  let num = 0;
-  let den = 0;
-  let totY = 0;
-  for (const p of samples) {
-    const dx = p.x - meanX;
-    const dy = p.y - meanY;
-    num += dx * dy;
-    den += dx * dx;
-    totY += dy * dy;
-  }
-  if (den < 1 || totY < 1) return 0;
-
-  const slope = num / den;
-  const r2 = (num * num) / (den * totY);
-  if (r2 < 0.45) return 0;
-
-  const angleRad = Math.atan(slope);
-  if (Math.abs(angleRad) < 0.035) return 0;
-  // Rotating by -angleRad flattens a positive (downhill) slope cleanly in screen coords
-  return clamp(-angleRad * 0.85, -0.18, 0.18);
-}
-
 function shouldMergeStrokes(a: StrokeMetrics, b: StrokeMetrics): boolean {
   const minW = Math.min(a.width, b.width);
   const maxW = Math.max(a.width, b.width);
   const minH = Math.min(a.height, b.height);
+  const maxH = Math.max(a.height, b.height);
 
-  // Guard against ultra-wide underlines gluing separate letters into one group
-  if (maxW > Math.max(160, minW * 4.5) && minH <= 14) {
+  // Never let wide underlines or horizontal dividers weld adjacent characters together
+  if (maxW > Math.max(140, minW * 4) && minH <= 14) {
     return false;
   }
 
-  const tol = 3;
+  // Guard against welding two vertically stacked lines whose ascenders/descenders barely touch
+  const combinedH = Math.max(a.maxY, b.maxY) - Math.min(a.minY, b.minY);
+  if (combinedH > Math.max(16, maxH * 1.42)) {
+    return false;
+  }
+
+  const tol = 1.5;
   const overlapX = Math.min(a.maxX, b.maxX) + tol - Math.max(a.minX, b.minX);
   const overlapY = Math.min(a.maxY, b.maxY) + tol - Math.max(a.minY, b.minY);
 
-  if (overlapX >= Math.max(2, minW * 0.2) && overlapY >= Math.max(2, minH * 0.18)) {
+  if (overlapX >= Math.max(2, minW * 0.3) && overlapY >= Math.max(2, minH * 0.25)) {
     return true;
   }
 
-  // Group short stacked horizontal bars like '=' without merging stacked lines of writing
-  if (a.height <= 16 && b.height <= 16 && maxW <= minW * 2.5) {
+  // Merge paired equal bars ('=') without merging adjacent lines of writing
+  if (a.height <= 12 && b.height <= 12 && maxW <= minW * 1.75) {
     const xOverlapStrict = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
     const yGap = Math.max(0, Math.max(a.minY, b.minY) - Math.min(a.maxY, b.maxY));
-    if (xOverlapStrict >= minW * 0.5 && yGap <= Math.max(20, maxW * 0.7)) {
+    if (
+      xOverlapStrict >= minW * 0.55 &&
+      Math.abs(a.cx - b.cx) <= maxW * 0.35 &&
+      yGap <= 16
+    ) {
       return true;
     }
   }
@@ -248,13 +197,13 @@ function estimateLocalHeight(group: StrokeGroup, groups: readonly StrokeGroup[])
   }
 
   if (peerHeights.length > 0) {
-    return Math.max(14, medianNumber(peerHeights, 0.6));
+    return Math.max(14, medianNumber(peerHeights, 0.55));
   }
 
   const fallbackHeights = groups
     .filter((g) => g.height >= 12 && !g.isFlatRule)
     .map((g) => g.height);
-  return Math.max(14, medianNumber(fallbackHeights, 0.55));
+  return Math.max(14, medianNumber(fallbackHeights, 0.5));
 }
 
 function findParentForDot(
@@ -262,24 +211,20 @@ function findParentForDot(
   groups: readonly StrokeGroup[],
   localHeight: number
 ): StrokeGroup | null {
-  if (dot.isFlatRule || dot.height > 26 || dot.width > 32) return null;
-  if (dot.height >= localHeight * 0.42 || dot.width >= localHeight * 0.55) return null;
+  if (dot.isFlatRule || dot.height > 18 || dot.width > 18) return null;
+  if (dot.height >= localHeight * 0.36 || dot.width >= localHeight * 0.42) return null;
 
   let bestParent: StrokeGroup | null = null;
   let bestScore = Infinity;
 
   for (const candidate of groups) {
     if (candidate.id === dot.id) continue;
-    if (candidate.height < dot.height * 1.45 && candidate.width < dot.width * 1.6) continue;
-    if (candidate.height < 14 && candidate.width < 18) continue;
+    if (Math.max(candidate.height, candidate.width) < Math.max(dot.height, dot.width) * 1.8) {
+      continue;
+    }
 
-    const xGap =
-      dot.maxX < candidate.minX
-        ? candidate.minX - dot.maxX
-        : dot.minX > candidate.maxX
-          ? dot.minX - candidate.maxX
-          : 0;
-    if (xGap > Math.max(12, localHeight * 0.45)) continue;
+    // Require dot center X to fall cleanly inside (or within 6px of) parent letter X-span
+    if (dot.cx < candidate.minX - 6 || dot.cx > candidate.maxX + 6) continue;
 
     const yGap =
       dot.maxY < candidate.minY
@@ -287,15 +232,15 @@ function findParentForDot(
         : dot.minY > candidate.maxY
           ? dot.minY - candidate.maxY
           : 0;
-    if (yGap > Math.max(24, localHeight * 0.9)) continue;
+    if (yGap > Math.max(18, localHeight * 0.65)) continue;
 
-    // Require dot/diacritic to sit above, below, or inside the parent rather than beside it on the baseline
-    const isAbove = dot.maxY <= candidate.minY + candidate.height * 0.45;
-    const isBelow = dot.minY >= candidate.maxY - candidate.height * 0.45;
-    const isInside = dot.minY >= candidate.minY && dot.maxY <= candidate.maxY && dot.height <= 14;
+    // Require dot/diacritic to sit above, below, or nested inside the parent letter
+    const isAbove = dot.maxY <= candidate.minY + candidate.height * 0.4;
+    const isBelow = dot.minY >= candidate.maxY - candidate.height * 0.4;
+    const isInside = dot.minY >= candidate.minY && dot.maxY <= candidate.maxY && dot.height <= 12;
     if (!isAbove && !isBelow && !isInside) continue;
 
-    const score = xGap * 2 + yGap + Math.abs(dot.cx - candidate.cx) * 0.25;
+    const score = yGap + Math.abs(dot.cx - candidate.cx) * 0.35;
     if (score < bestScore) {
       bestScore = score;
       bestParent = candidate;
@@ -305,29 +250,13 @@ function findParentForDot(
   return bestParent;
 }
 
-function transformStrokeRigid(
-  stroke: StrokeElement,
-  dx: number,
-  dy: number,
-  pivotX: number,
-  pivotY: number,
-  rotRad: number
-): StrokeElement {
-  const hasRot = Math.abs(rotRad) > 1e-4;
-  const cos = hasRot ? Math.cos(rotRad) : 1;
-  const sin = hasRot ? Math.sin(rotRad) : 0;
-
-  const nextPoints: PointTuple[] = stroke.points.map(([px, py, pr]) => {
-    if (!hasRot) {
-      return [quantizeCoord(px + dx), quantizeCoord(py + dy), pr];
-    }
-    const rx = px - pivotX;
-    const ry = py - pivotY;
-    const nx = quantizeCoord(pivotX + rx * cos - ry * sin + dx);
-    const ny = quantizeCoord(pivotY + rx * sin + ry * cos + dy);
-    return [nx, ny, pr];
-  });
-
+function translateStroke(stroke: StrokeElement, dy: number): StrokeElement {
+  if (Math.abs(dy) < 0.05) return stroke;
+  const nextPoints: PointTuple[] = stroke.points.map(([px, py, pr]) => [
+    px,
+    quantizeCoord(py + dy),
+    pr,
+  ]);
   return {
     ...stroke,
     points: nextPoints,
@@ -339,9 +268,9 @@ interface LineBucket {
   groups: StrokeGroup[];
   minX: number;
   maxX: number;
-  minY: number;
-  maxY: number;
-  sumCy: number;
+  coreTopY: number;
+  coreBottomY: number;
+  medianCy: number;
   baselineY: number;
   medianHeight: number;
 }
@@ -350,9 +279,6 @@ function addGroupToLine(line: LineBucket, g: StrokeGroup): void {
   line.groups.push(g);
   line.minX = Math.min(line.minX, g.minX);
   line.maxX = Math.max(line.maxX, g.maxX);
-  line.minY = Math.min(line.minY, g.minY);
-  line.maxY = Math.max(line.maxY, g.maxY);
-  line.sumCy += g.cy;
 
   const nonFlat = line.groups.filter((item) => !item.isFlatRule);
   const basis = nonFlat.length > 0 ? nonFlat : line.groups;
@@ -363,20 +289,31 @@ function addGroupToLine(line: LineBucket, g: StrokeGroup): void {
       0.5
     )
   );
+  line.coreTopY = medianNumber(
+    basis.map((item) => item.minY),
+    0.5
+  );
+  line.coreBottomY = medianNumber(
+    basis.map((item) => item.maxY),
+    0.5
+  );
+  line.medianCy = medianNumber(
+    basis.map((item) => item.cy),
+    0.5
+  );
   line.baselineY = weightedMedian(
     basis.map((item) => ({ value: item.maxY, weight: Math.max(10, item.width) }))
   );
 }
 
 /**
- * Structure-preserving offline handwriting alignment:
- * 1. Groups overlapping / crossed strokes into rigid multi-stroke character components
- *    so letters like t, +, =, H, A, and multi-stroke Arabic forms never collapse.
- * 2. Attaches small dots/diacritics (using local height peers, immune to huge headings
- *    on other lines) rigidly to their parent character.
- * 3. Clusters character components into horizontal lines by X-aware vertical overlap.
- * 4. Levels each line rigidly to its weighted-median baseline (preserving descenders and
- *    underlines) and gently de-tilts single crooked cursive words via rigid rotation.
+ * Structure-preserving, strictly idempotent offline handwriting baseline alignment:
+ * 1. Groups strictly overlapping/crossed multi-stroke glyphs cleanly without bridging lines.
+ * 2. Attaches genuine dots/diacritics (never short real words) rigidly to their parent glyph.
+ * 3. Segments dense multi-line writing using core-median bands rather than growing bounds,
+ *    preventing distinct lines from swallowing one another.
+ * 4. Translates each glyph component cleanly onto its line's weighted-median baseline with
+ *    zero shape-warping rotation, making repeat clicks 100% stable and idempotent.
  */
 export function alignHandwritingStrokes(
   strokes: readonly StrokeElement[]
@@ -407,46 +344,44 @@ export function alignHandwritingStrokes(
 
   let mainGroups = groups.filter((g) => !dotIds.has(g.id));
   if (mainGroups.length === 0) {
-    // Fallback if every single stroke was tiny: align all groups directly as main
     attachedDots.clear();
     dotIds.clear();
     mainGroups = groups;
   }
 
-  // Cluster main groups into horizontal lines top-to-bottom
-  const sortedByY = [...mainGroups].sort((a, b) => a.cy - b.cy);
+  // Cluster main groups into horizontal lines using core-median bands (immune to tail drift)
+  const sortedByCy = [...mainGroups].sort((a, b) => a.cy - b.cy);
   const lines: LineBucket[] = [];
 
-  for (const g of sortedByY) {
+  for (const g of sortedByCy) {
     let bestLine: LineBucket | null = null;
     let bestScore = Infinity;
 
     for (const line of lines) {
-      const lineSpanH = Math.max(12, line.maxY - line.minY);
-      const lineCy = line.sumCy / line.groups.length;
-      const overlapY = Math.min(g.maxY, line.maxY) - Math.max(g.minY, line.minY);
-      const overlapX = Math.min(g.maxX, line.maxX) + 8 - Math.max(g.minX, line.minX);
-      const minH = Math.min(g.height, lineSpanH);
+      const coreSpanH = Math.max(12, line.coreBottomY - line.coreTopY);
+      const overlapCoreY =
+        Math.min(g.maxY, line.coreBottomY) - Math.max(g.minY, line.coreTopY);
+      const overlapX = Math.min(g.maxX, line.maxX) + 6 - Math.max(g.minX, line.minX);
+      const minH = Math.min(g.height, coreSpanH);
 
       let matches = false;
       if (overlapX > 0) {
-        // Vertically stacked strokes need strong Y overlap to share a line
+        // Vertically stacked strokes need clear core Y-band or baseline overlap to share one line
         matches =
-          overlapY >= Math.max(6, minH * 0.35) ||
-          (Math.abs(g.maxY - line.baselineY) <= Math.max(12, line.medianHeight * 0.32) &&
-            overlapY > 0);
+          overlapCoreY >= Math.max(6, minH * 0.45) &&
+          Math.abs(g.cy - line.medianCy) <= Math.max(18, line.medianHeight * 0.68);
       } else {
-        // Horizontally adjacent words can drift slightly vertically and stay one line
+        // Side-by-side words/glyphs stay on the same line within modest baseline/center drift
         matches =
-          overlapY > 0 ||
+          overlapCoreY >= Math.max(4, minH * 0.25) ||
           Math.abs(g.maxY - line.baselineY) <=
-            Math.max(14, Math.min(g.height, line.medianHeight) * 0.55) ||
-          Math.abs(g.cy - lineCy) <=
-            Math.max(16, Math.max(g.height, line.medianHeight) * 0.6);
+            Math.max(14, Math.min(g.height, line.medianHeight) * 0.5) ||
+          Math.abs(g.cy - line.medianCy) <=
+            Math.max(16, Math.min(g.height, line.medianHeight) * 0.58);
       }
 
       if (matches) {
-        const dist = Math.abs(g.maxY - line.baselineY);
+        const dist = Math.abs(g.cy - line.medianCy) + Math.abs(g.maxY - line.baselineY);
         if (dist < bestScore) {
           bestScore = dist;
           bestLine = line;
@@ -461,9 +396,9 @@ export function alignHandwritingStrokes(
         groups: [],
         minX: g.minX,
         maxX: g.maxX,
-        minY: g.minY,
-        maxY: g.maxY,
-        sumCy: g.cy,
+        coreTopY: g.minY,
+        coreBottomY: g.maxY,
+        medianCy: g.cy,
         baselineY: g.maxY,
         medianHeight: Math.max(12, g.height),
       };
@@ -478,8 +413,10 @@ export function alignHandwritingStrokes(
     const nonFlat = line.groups.filter((g) => !g.isFlatRule);
     const basis = nonFlat.length > 0 ? nonFlat : line.groups;
 
-    const lineBaselineY = weightedMedian(
-      basis.map((g) => ({ value: g.maxY, weight: Math.max(10, g.width) }))
+    const lineBaselineY = quantizeCoord(
+      weightedMedian(
+        basis.map((g) => ({ value: g.maxY, weight: Math.max(10, g.width) }))
+      )
     );
     const lineMedianHeight = Math.max(
       14,
@@ -493,46 +430,41 @@ export function alignHandwritingStrokes(
       0.5
     );
 
+    // Prevent runaway shifts across unrelated heights
+    const maxShift = Math.max(28, lineMedianHeight * 0.85);
+
     for (const g of line.groups) {
-      let rotRad = 0;
-      if (g.strokes.length === 1 && !g.isFlatRule) {
-        rotRad = estimateWideStrokeTiltRad(g.strokes[0].stroke, g.width, g.height);
-      }
+      let dy = clamp(lineBaselineY - g.maxY, -maxShift, maxShift);
 
-      let dy = (lineBaselineY - g.maxY) * 0.92;
-
-      // Preserve underlines sitting underneath words rather than pulling them onto the baseline
+      // Keep underlines below text untouched
       if (g.isFlatRule && nonFlat.length > 0 && g.minY >= lineBaselineY - 2) {
         dy = 0;
       } else if (
         !g.isFlatRule &&
         line.groups.length >= 3 &&
-        g.maxY > lineBaselineY + Math.max(10, lineMedianHeight * 0.25) &&
+        g.maxY > lineBaselineY + Math.max(10, lineMedianHeight * 0.3) &&
+        g.minY <= lineBodyTopY + lineMedianHeight * 0.25 &&
         g.minY <= lineBaselineY - lineMedianHeight * 0.35
       ) {
-        // Descender glyph whose upper bowl already aligns with the line: avoid launching it upward
-        const topRoom = Math.max(0, g.minY - lineBodyTopY);
-        dy = -Math.min(Math.abs(dy), topRoom * 0.6 + 3);
+        // Preserve descenders whose upper body is already aligned with the line
+        dy = 0;
       }
 
-      const pivotX = g.cx;
-      const pivotY = g.maxY;
+      if (Math.abs(dy) < 0.25) {
+        dy = 0;
+      } else {
+        dy = quantizeCoord(dy);
+      }
 
       for (const sm of g.strokes) {
-        updatedMap.set(
-          sm.stroke.id,
-          transformStrokeRigid(sm.stroke, 0, dy, pivotX, pivotY, rotRad)
-        );
+        updatedMap.set(sm.stroke.id, translateStroke(sm.stroke, dy));
       }
 
       const childDots = attachedDots.get(g.id);
       if (childDots) {
         for (const dotGroup of childDots) {
           for (const dotSm of dotGroup.strokes) {
-            updatedMap.set(
-              dotSm.stroke.id,
-              transformStrokeRigid(dotSm.stroke, 0, dy, pivotX, pivotY, rotRad)
-            );
+            updatedMap.set(dotSm.stroke.id, translateStroke(dotSm.stroke, dy));
           }
         }
       }

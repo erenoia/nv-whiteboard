@@ -32,11 +32,7 @@ export function EditorHeader() {
   return (
     <>
       <div
-        style={{
-          top: 'max(0.875rem, env(safe-area-inset-top))',
-          left: 'max(0.875rem, env(safe-area-inset-left))',
-        }}
-        className="pointer-events-auto fixed z-30 flex items-center gap-1.5 sm:gap-2"
+        className="pointer-events-auto flex min-w-0 items-center gap-1.5 sm:gap-2"
         onPointerDown={(e) => e.stopPropagation()}
       >
         {/* Back to Boards */}
@@ -45,14 +41,14 @@ export function EditorHeader() {
           title={t.gallery.actions.backToBoards}
           aria-label={t.gallery.actions.backToBoards}
           onClick={() => void returnToGallery()}
-          className={`flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium shadow-sm backdrop-blur-md transition-colors sm:px-3 ${
+          className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium shadow-sm backdrop-blur-md transition-colors xl:px-3 ${
             darkMode
               ? 'border-zinc-700/80 bg-zinc-900/85 text-zinc-200 hover:bg-zinc-800'
               : 'border-zinc-200/90 bg-white/88 text-zinc-700 hover:bg-zinc-100'
           }`}
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">{t.gallery.actions.backToBoards}</span>
+          <span className="hidden xl:inline">{t.gallery.actions.backToBoards}</span>
         </button>
 
         {/* Mini Board Switcher Trigger */}
@@ -61,7 +57,7 @@ export function EditorHeader() {
           title={t.gallery.actions.switchBoard}
           aria-label={t.gallery.actions.switchBoard}
           onClick={() => setSwitcherOpen(true)}
-          className={`flex h-9 w-9 items-center justify-center rounded-full border shadow-sm backdrop-blur-md transition-colors ${
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border shadow-sm backdrop-blur-md transition-colors ${
             darkMode
               ? 'border-zinc-700/80 bg-zinc-900/85 text-zinc-200 hover:bg-zinc-800'
               : 'border-zinc-200/90 bg-white/88 text-zinc-700 hover:bg-zinc-100'
@@ -70,8 +66,8 @@ export function EditorHeader() {
           <PanelLeft className="h-3.5 w-3.5" />
         </button>
 
-        {/* Brand Badge (hidden on narrow mobile to keep header clean) */}
-        <AppLogo darkMode={darkMode} className="hidden lg:inline-flex" />
+        {/* Brand Badge (hidden below xl so title/controls never crowd) */}
+        <AppLogo darkMode={darkMode} className="hidden shrink-0 xl:inline-flex" />
 
         {/* Inline Editable Board Title */}
         {editingTitle ? (
@@ -102,7 +98,7 @@ export function EditorHeader() {
               setEditingTitle(true);
             }}
             title={t.gallery.actions.rename}
-            className={`h-9 max-w-[82px] truncate rounded-full border px-2.5 text-xs font-semibold shadow-sm backdrop-blur-md transition-colors sm:max-w-[200px] sm:px-3 ${
+            className={`h-9 min-w-0 max-w-[110px] shrink truncate rounded-full border px-2.5 text-xs font-semibold shadow-sm backdrop-blur-md transition-colors sm:max-w-[180px] sm:px-3 ${
               darkMode
                 ? 'border-zinc-700/80 bg-zinc-900/85 text-zinc-100 hover:bg-zinc-800'
                 : 'border-zinc-200/90 bg-white/88 text-zinc-800 hover:bg-zinc-100'

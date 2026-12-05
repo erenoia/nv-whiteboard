@@ -125,11 +125,19 @@ export function App() {
         </button>
       ) : (
         <>
-          {/* Top-left navigation, editable title & compact export */}
-          <EditorHeader />
-
-          {/* Top-right background & theme controls */}
-          <TopControls />
+          {/* Unified top HUD bar prevents left/right overlap on narrow & RTL viewports */}
+          <div
+            dir="ltr"
+            style={{
+              top: 'max(0.875rem, env(safe-area-inset-top))',
+              paddingLeft: 'max(0.875rem, env(safe-area-inset-left))',
+              paddingRight: 'max(0.875rem, env(safe-area-inset-right))',
+            }}
+            className="pointer-events-none fixed inset-x-0 z-30 flex items-center justify-between gap-2"
+          >
+            <EditorHeader />
+            <TopControls />
+          </div>
 
           {/* Bottom-center Microsoft-Whiteboard-style floating toolbar */}
           <FloatingToolbar />

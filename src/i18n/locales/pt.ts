@@ -62,7 +62,7 @@ export const pt = {
       rename: 'Renomear',
       duplicate: 'Duplicar',
       delete: 'Excluir',
-      importBackup: 'Importar .nvn.gz',
+      importBackup: 'Importar .vn.gz',
       scanFolder: 'Escanear pasta',
       backToBoards: 'Voltar aos quadros',
       switchBoard: 'Quadros',

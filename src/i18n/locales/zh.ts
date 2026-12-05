@@ -62,7 +62,7 @@ export const zh = {
       rename: '重命名',
       duplicate: '复制',
       delete: '删除',
-      importBackup: '导入 .nvn.gz',
+      importBackup: '导入 .vn.gz',
       scanFolder: '扫描文件夹',
       backToBoards: '返回白板列表',
       switchBoard: '白板',

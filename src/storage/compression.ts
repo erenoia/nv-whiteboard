@@ -38,7 +38,7 @@ export interface DecodedBoardArchive {
 
 /**
  * Serializes and compresses a board (and optionally its WebP thumbnail & timestamps)
- * into a compact `.nvn.gz` binary payload using native CompressionStream('gzip').
+ * into a compact `.vn.gz` binary payload using native CompressionStream('gzip').
  */
 export async function compressBoardToGzip(params: {
   id?: string;
@@ -82,7 +82,7 @@ export async function compressBoardToGzip(params: {
 }
 
 /**
- * Decompresses and validates a `.nvn.gz` binary payload using DecompressionStream('gzip').
+ * Decompresses and validates a `.vn.gz` (or legacy `.nvn.gz`) binary payload using DecompressionStream('gzip').
  */
 export async function decompressBoardFromGzip(
   input: ArrayBuffer | Uint8Array
@@ -95,7 +95,7 @@ export async function decompressBoardFromGzip(
   const parsed = JSON.parse(text) as Partial<NvnBoardArchive>;
 
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.elements)) {
-    throw new Error('Invalid .nvn.gz board archive');
+    throw new Error('Invalid .vn.gz board archive');
   }
 
   const background: CanvasBackground =

@@ -30,7 +30,7 @@ function sanitizeFilename(title: string): string {
 }
 
 export function ExportMenu() {
-  const { t } = useTranslation();
+  const { t, dir } = useTranslation();
   const [open, setOpen] = useState(false);
   const [transparentBg, setTransparentBg] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -124,7 +124,7 @@ export function ExportMenu() {
       elements,
     });
     const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/gzip' });
-    triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.nvn.gz`);
+    triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.vn.gz`);
     setOpen(false);
   };
 
@@ -142,7 +142,7 @@ export function ExportMenu() {
   };
 
   return (
-    <div ref={menuRef} className="relative">
+    <div ref={menuRef} className="relative shrink-0">
       <button
         type="button"
         title={t.exportMenu.title}
@@ -164,9 +164,10 @@ export function ExportMenu() {
 
       {open && (
         <div
+          dir={dir}
           role="dialog"
           aria-label={t.aria.exportPopover}
-          className={`absolute top-11 left-0 z-40 w-64 rounded-2xl border p-3.5 shadow-xl backdrop-blur-xl ${
+          className={`fixed left-3 top-14 z-40 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border p-3.5 shadow-xl backdrop-blur-xl sm:absolute sm:left-0 sm:top-11 ${
             darkMode
               ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
               : 'border-zinc-200/90 bg-white/95 text-zinc-800'
@@ -283,7 +284,7 @@ export function ExportMenu() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".gz,.nvn.gz"
+              accept=".gz,.vn.gz,.nvn.gz"
               className="hidden"
               onChange={(e) => {
                 void handleImportGzip(e.target.files?.[0]);

@@ -74,7 +74,8 @@ input[type='range'].nvn-slider::-moz-range-thumb {
 }
 
 .nvn-ai-markdown .katex {
-  padding-inline: 0.12em;
+  margin-inline: 0.16em;
+  padding-inline: 0.04em;
 }
 
 .katex-display {

@@ -76,7 +76,6 @@ export function normalizeLatexDelimiters(markdown: string): string {
 
       // Prevent inline math or sentences from gluing onto numbered steps (e.g. "$...$2. **Step**")
       text = text.replace(/([^\n])\s*(\d+\.\s+\*\*)/g, '$1\n\n$2');
-      text = text.replace(/(\$(?!\$)[^\n$]+\$)(?=\*\*)/g, '$1\n\n');
 
       return text;
     })

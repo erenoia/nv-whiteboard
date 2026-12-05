@@ -24,7 +24,7 @@ const SUPPORTED_IMAGE_EXTS = ['.svg', '.png', '.jpg', '.jpeg', '.webp'];
 
 function stripExt(filename: string): string {
   return filename
-    .replace(/\.nvn\.gz$/i, '')
+    .replace(/\.(vn|nvn)\.gz$/i, '')
     .replace(/\.(excalidraw|xopp|svg|png|jpe?g|webp)$/i, '')
     .trim() || 'Imported Board';
 }
@@ -36,6 +36,7 @@ function getFileSourceKey(file: File): string {
 function isSupportedBoardFile(name: string): boolean {
   const lower = name.toLowerCase();
   return (
+    lower.endsWith('.vn.gz') ||
     lower.endsWith('.nvn.gz') ||
     lower.endsWith('.excalidraw') ||
     lower.endsWith('.xopp') ||
@@ -294,7 +295,7 @@ export async function importScannedBoardFiles(
 
     const lower = file.name.toLowerCase();
     try {
-      if (lower.endsWith('.nvn.gz')) {
+      if (lower.endsWith('.vn.gz') || lower.endsWith('.nvn.gz')) {
         const decoded = await decompressBoardFromGzip(await file.arrayBuffer());
         if (decoded.id && existingIds.has(decoded.id)) {
           skipped++;

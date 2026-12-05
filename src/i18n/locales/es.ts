@@ -62,7 +62,7 @@ export const es = {
       rename: 'Renombrar',
       duplicate: 'Duplicar',
       delete: 'Eliminar',
-      importBackup: 'Importar .nvn.gz',
+      importBackup: 'Importar .vn.gz',
       scanFolder: 'Escanear carpeta',
       backToBoards: 'Volver a pizarras',
       switchBoard: 'Pizarras',

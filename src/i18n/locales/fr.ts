@@ -62,7 +62,7 @@ export const fr = {
       rename: 'Renommer',
       duplicate: 'Dupliquer',
       delete: 'Supprimer',
-      importBackup: 'Importer .nvn.gz',
+      importBackup: 'Importer .vn.gz',
       scanFolder: 'Scanner un dossier',
       backToBoards: 'Retour aux tableaux',
       switchBoard: 'Tableaux',

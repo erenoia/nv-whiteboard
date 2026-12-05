@@ -1,32 +1,39 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import {
+  ArrowLeft,
   Check,
+  Clock,
   Copy,
   Crop,
+  History,
   Loader2,
   PlusCircle,
   Send,
   Sparkles,
+  SquarePen,
   Trash2,
   WifiOff,
   X,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
+import {
+  clearAllAiHistory,
+  createAiSessionId,
+  deleteAiHistorySession,
+  deriveAiSessionTitle,
+  listAiHistorySessions,
+  loadActiveAiChats,
+  saveActiveAiChat,
+  upsertAiHistorySession,
+  type AiChatMessage as ChatMessage,
+  type AiChatSession,
+} from '../storage/aiHistoryDb';
 import { useWhiteboardStore, type AiSubject } from '../store/whiteboardStore';
 import { normalizeLatexDelimiters } from '../utils/mathFormat';
-
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'model';
-  text: string;
-  imagePreview?: string;
-  model?: string;
-  durationSec?: number;
-}
 
 interface HastNode {
   type: string;
@@ -215,12 +222,59 @@ export function AiAssistantDrawer() {
     physics: [],
     science: [],
   });
+  const [historySessions, setHistorySessions] = useState<AiChatSession[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [streamingId, setStreamingId] = useState<string | null>(null);
+  const [streamingSubject, setStreamingSubject] = useState<AiSubject | null>(null);
   const [errorBySubject, setErrorBySubject] = useState<Partial<Record<AiSubject, string | null>>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const messagesRef = useRef(messagesBySubject);
+  const sessionIdsRef = useRef<Record<AiSubject, string>>({
+    general: createAiSessionId(),
+    math: createAiSessionId(),
+    physics: createAiSessionId(),
+    science: createAiSessionId(),
+  });
+  const sessionCreatedAtRef = useRef<Record<AiSubject, number>>({
+    general: Date.now(),
+    math: Date.now(),
+    physics: Date.now(),
+    science: Date.now(),
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([loadActiveAiChats(), listAiHistorySessions()]).then(
+      ([activeChats, sessions]) => {
+        if (cancelled) return;
+        const subjects: readonly AiSubject[] = ['general', 'math', 'physics', 'science'];
+        for (const subj of subjects) {
+          if (messagesRef.current[subj].length === 0) {
+            sessionIdsRef.current[subj] = activeChats[subj].sessionId;
+            sessionCreatedAtRef.current[subj] =
+              activeChats[subj].messages[0]?.createdAt ?? Date.now();
+          }
+        }
+        setMessagesBySubject((prev) => {
+          const next = {
+            general: prev.general.length > 0 ? prev.general : activeChats.general.messages,
+            math: prev.math.length > 0 ? prev.math : activeChats.math.messages,
+            physics: prev.physics.length > 0 ? prev.physics : activeChats.physics.messages,
+            science: prev.science.length > 0 ? prev.science : activeChats.science.messages,
+          };
+          messagesRef.current = next;
+          return next;
+        });
+        setHistorySessions(sessions);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (!aiPanelOpen) return null;
 
@@ -228,6 +282,28 @@ export function AiAssistantDrawer() {
   const errorMsg = errorBySubject[aiSubject] ?? null;
   const setSubjectError = (subject: AiSubject, message: string | null) => {
     setErrorBySubject((prev) => ({ ...prev, [subject]: message }));
+  };
+
+  const persistSubjectThread = (subject: AiSubject, list: ChatMessage[]) => {
+    const sid = sessionIdsRef.current[subject];
+    const createdAt = sessionCreatedAtRef.current[subject] || Date.now();
+    sessionCreatedAtRef.current[subject] = createdAt;
+    void saveActiveAiChat(subject, sid, list);
+    if (list.length > 0) {
+      const session: AiChatSession = {
+        id: sid,
+        subject,
+        title: deriveAiSessionTitle(list),
+        messages: list,
+        createdAt,
+        updatedAt: Date.now(),
+      };
+      void upsertAiHistorySession(session).then(() => {
+        setHistorySessions((curr) =>
+          [session, ...curr.filter((s) => s.id !== sid)].slice(0, 60)
+        );
+      });
+    }
   };
 
   const darkMode = theme === 'dark';
@@ -249,39 +325,80 @@ export function AiAssistantDrawer() {
     msgId: string,
     delta: string,
     modelName?: string,
-    durationSec?: number
+    durationSec?: number,
+    persist = false
   ) => {
     setMessagesBySubject((prev) => {
       const list = prev[targetSubject];
       const idx = list.findIndex((m) => m.id === msgId);
+      let nextList: ChatMessage[];
       if (idx === -1) {
-        return {
-          ...prev,
-          [targetSubject]: [
-            ...list,
-            {
-              id: msgId,
-              role: 'model',
-              text: delta,
-              model: modelName,
-              durationSec,
-            },
-          ],
+        nextList = [
+          ...list,
+          {
+            id: msgId,
+            role: 'model',
+            text: delta,
+            model: modelName,
+            durationSec,
+            createdAt: Date.now(),
+          },
+        ];
+      } else {
+        nextList = [...list];
+        const existing = nextList[idx];
+        nextList[idx] = {
+          ...existing,
+          text: existing.text + delta,
+          model: modelName || existing.model,
+          durationSec: durationSec ?? existing.durationSec,
         };
       }
-      const nextList = [...list];
-      const existing = nextList[idx];
-      nextList[idx] = {
-        ...existing,
-        text: existing.text + delta,
-        model: modelName || existing.model,
-        durationSec: durationSec ?? existing.durationSec,
-      };
-      return {
-        ...prev,
-        [targetSubject]: nextList,
-      };
+      const nextAll = { ...prev, [targetSubject]: nextList };
+      messagesRef.current = nextAll;
+      if (persist) {
+        persistSubjectThread(targetSubject, nextList);
+      }
+      return nextAll;
     });
+  };
+
+  const handleNewChat = () => {
+    const newId = createAiSessionId();
+    sessionIdsRef.current[aiSubject] = newId;
+    sessionCreatedAtRef.current[aiSubject] = Date.now();
+    setMessagesBySubject((prev) => {
+      const nextAll = { ...prev, [aiSubject]: [] };
+      messagesRef.current = nextAll;
+      return nextAll;
+    });
+    setSubjectError(aiSubject, null);
+    void saveActiveAiChat(aiSubject, newId, []);
+  };
+
+  const handleLoadSession = (session: AiChatSession) => {
+    sessionIdsRef.current[session.subject] = session.id;
+    sessionCreatedAtRef.current[session.subject] = session.createdAt;
+    setMessagesBySubject((prev) => {
+      const nextAll = { ...prev, [session.subject]: session.messages };
+      messagesRef.current = nextAll;
+      return nextAll;
+    });
+    setSubjectError(session.subject, null);
+    void saveActiveAiChat(session.subject, session.id, session.messages);
+    setAiSubject(session.subject);
+    setShowHistory(false);
+    scrollToBottom();
+  };
+
+  const handleDeleteSession = async (sessionId: string) => {
+    await deleteAiHistorySession(sessionId);
+    setHistorySessions((prev) => prev.filter((s) => s.id !== sessionId));
+  };
+
+  const handleClearAllHistory = async () => {
+    await clearAllAiHistory();
+    setHistorySessions([]);
   };
 
   const handleSend = async () => {
@@ -290,26 +407,32 @@ export function AiAssistantDrawer() {
     if (!trimmed && !aiSnippedImage) return;
 
     const targetSubject = aiSubject;
+    setShowHistory(false);
     setSubjectError(targetSubject, null);
     const userMsg: ChatMessage = {
       id: `${Date.now()}-u`,
       role: 'user',
       text: trimmed || t.ai.snipArea,
       imagePreview: aiSnippedImage?.previewUrl,
+      createdAt: Date.now(),
     };
     const attachedBase64 = aiSnippedImage?.base64;
     const priorMessages = messagesBySubject[targetSubject].slice(-6);
     const modelMsgId = `${Date.now()}-m`;
     const startedAt = performance.now();
 
-    setMessagesBySubject((prev) => ({
-      ...prev,
-      [targetSubject]: [...prev[targetSubject], userMsg],
-    }));
+    setMessagesBySubject((prev) => {
+      const nextList = [...prev[targetSubject], userMsg];
+      const nextAll = { ...prev, [targetSubject]: nextList };
+      messagesRef.current = nextAll;
+      persistSubjectThread(targetSubject, nextList);
+      return nextAll;
+    });
     setPrompt('');
     clearAiSnippedImage();
     setLoading(true);
     setStreamingId(modelMsgId);
+    setStreamingSubject(targetSubject);
     scrollToBottom();
 
     try {
@@ -399,7 +522,7 @@ export function AiAssistantDrawer() {
           }
 
           const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
-          upsertStreamingMessage(targetSubject, modelMsgId, '', activeModel, elapsedSec);
+          upsertStreamingMessage(targetSubject, modelMsgId, '', activeModel, elapsedSec, true);
         } else {
           const data = (await res.json().catch(() => ({}))) as {
             model?: string;
@@ -419,7 +542,8 @@ export function AiAssistantDrawer() {
               modelMsgId,
               reply,
               data.model || localModel,
-              elapsedSec
+              elapsedSec,
+              true
             );
           }
         }
@@ -517,7 +641,7 @@ export function AiAssistantDrawer() {
             setSubjectError(targetSubject, streamErr);
           } else if (receivedAnyText) {
             const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
-            upsertStreamingMessage(targetSubject, modelMsgId, '', activeModel, elapsedSec);
+            upsertStreamingMessage(targetSubject, modelMsgId, '', activeModel, elapsedSec, true);
           } else {
             setSubjectError(targetSubject, 'Empty response from AI provider');
           }
@@ -532,7 +656,14 @@ export function AiAssistantDrawer() {
             setSubjectError(targetSubject, data.error || 'Request failed');
           } else {
             const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
-            upsertStreamingMessage(targetSubject, modelMsgId, data.reply, data.model, elapsedSec);
+            upsertStreamingMessage(
+              targetSubject,
+              modelMsgId,
+              data.reply,
+              data.model,
+              elapsedSec,
+              true
+            );
           }
         }
       }
@@ -544,8 +675,10 @@ export function AiAssistantDrawer() {
           : 'Network error reaching AI service.'
       );
     } finally {
+      persistSubjectThread(targetSubject, messagesRef.current[targetSubject]);
       setLoading(false);
       setStreamingId(null);
+      setStreamingSubject(null);
       scrollToBottom();
     }
   };
@@ -616,22 +749,39 @@ export function AiAssistantDrawer() {
         </div>
 
         <div className="flex items-center gap-1">
-          {messages.length > 0 && (
+          <button
+            type="button"
+            title={t.ai.history}
+            aria-label={t.ai.history}
+            aria-pressed={showHistory}
+            onClick={() => setShowHistory((prev) => !prev)}
+            className={`relative flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors ${
+              showHistory
+                ? 'bg-blue-600 text-white'
+                : darkMode
+                  ? 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
+                  : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            {historySessions.length > 0 && (
+              <span className="text-[10px] opacity-80">{historySessions.length}</span>
+            )}
+          </button>
+
+          {!showHistory && messages.length > 0 && (
             <button
               type="button"
               title={t.ai.clearChat}
               aria-label={t.ai.clearChat}
-              onClick={() => {
-                setMessagesBySubject((prev) => ({ ...prev, [aiSubject]: [] }));
-                setSubjectError(aiSubject, null);
-              }}
+              onClick={handleNewChat}
               className={`flex h-7 w-7 items-center justify-center rounded-lg ${
                 darkMode
                   ? 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
                   : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
               }`}
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <SquarePen className="h-3.5 w-3.5" />
             </button>
           )}
           <button
@@ -650,32 +800,145 @@ export function AiAssistantDrawer() {
       </div>
 
       {/* Subject Mode Selector */}
-      <div
-        className={`grid grid-cols-4 gap-1 border-b px-3 py-1.5 ${
-          darkMode ? 'border-zinc-800/80 bg-zinc-900/50' : 'border-zinc-200/60 bg-zinc-50/70'
-        }`}
-      >
-        {subjectOptions.map((opt) => {
-          const active = aiSubject === opt.id;
-          return (
+      {!showHistory && (
+        <div
+          className={`grid grid-cols-4 gap-1 border-b px-3 py-1.5 ${
+            darkMode ? 'border-zinc-800/80 bg-zinc-900/50' : 'border-zinc-200/60 bg-zinc-50/70'
+          }`}
+        >
+          {subjectOptions.map((opt) => {
+            const active = aiSubject === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setAiSubject(opt.id)}
+                aria-pressed={active}
+                className={`min-w-0 truncate rounded-full px-1.5 py-1 text-center text-[10.5px] font-medium transition-colors ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : darkMode
+                      ? 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                      : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {showHistory ? (
+        <div className="flex flex-1 flex-col overflow-hidden">
+          <div
+            className={`flex items-center justify-between gap-2 border-b px-3 py-2 ${
+              darkMode ? 'border-zinc-800/80 bg-zinc-900/50' : 'border-zinc-200/60 bg-zinc-50/70'
+            }`}
+          >
             <button
-              key={opt.id}
               type="button"
-              onClick={() => setAiSubject(opt.id)}
-              aria-pressed={active}
-              className={`min-w-0 truncate rounded-full px-1.5 py-1 text-center text-[10.5px] font-medium transition-colors ${
-                active
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : darkMode
-                    ? 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-                    : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900'
+              onClick={() => setShowHistory(false)}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors ${
+                darkMode
+                  ? 'text-zinc-200 hover:bg-zinc-800'
+                  : 'text-zinc-700 hover:bg-zinc-200/70'
               }`}
             >
-              {opt.label}
+              <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
+              <span>{t.ai.backToChat}</span>
             </button>
-          );
-        })}
-      </div>
+
+            <span className="text-[10px] opacity-60">{t.ai.savedLocallyHint}</span>
+
+            {historySessions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => void handleClearAllHistory()}
+                title={t.ai.clearHistory}
+                className="rounded-lg px-2 py-1 text-[10.5px] font-medium text-red-500 hover:bg-red-500/10"
+              >
+                {t.ai.clearHistory}
+              </button>
+            )}
+          </div>
+
+          <div className="flex-1 space-y-2 overflow-y-auto p-3">
+            {historySessions.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center opacity-65">
+                <History className="h-7 w-7 text-blue-500" />
+                <p className="text-xs leading-relaxed">{t.ai.historyEmpty}</p>
+              </div>
+            ) : (
+              historySessions.map((session) => {
+                const subjLabel = t.ai.subjects[session.subject];
+                const isActiveSession =
+                  sessionIdsRef.current[session.subject] === session.id;
+                const timeStr = new Intl.DateTimeFormat(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }).format(session.updatedAt);
+
+                return (
+                  <div
+                    key={session.id}
+                    className={`group flex items-center justify-between gap-2 rounded-xl border p-2.5 transition-colors ${
+                      isActiveSession
+                        ? darkMode
+                          ? 'border-blue-500/50 bg-blue-500/10'
+                          : 'border-blue-300 bg-blue-50/70'
+                        : darkMode
+                          ? 'border-zinc-800 bg-zinc-800/50 hover:border-zinc-700'
+                          : 'border-zinc-200/80 bg-zinc-50 hover:border-zinc-300'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleLoadSession(session)}
+                      className="min-w-0 flex-1 text-start"
+                    >
+                      <div className="mb-1 flex items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold ${
+                            darkMode
+                              ? 'bg-blue-500/20 text-blue-300'
+                              : 'bg-blue-100 text-blue-700'
+                          }`}
+                        >
+                          {subjLabel}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-[10px] opacity-55">
+                          <Clock className="h-2.5 w-2.5" />
+                          {timeStr}
+                        </span>
+                        <span className="text-[10px] opacity-50">
+                          · {session.messages.length}
+                        </span>
+                      </div>
+                      <div dir="auto" className="truncate text-xs font-medium">
+                        {session.title}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      title={t.ai.deleteSession}
+                      aria-label={t.ai.deleteSession}
+                      onClick={() => void handleDeleteSession(session.id)}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 opacity-75 hover:bg-red-500/10 hover:text-red-500 group-hover:opacity-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* Offline Banner */}
       {isOfflineBlocked && (
@@ -739,10 +1002,14 @@ export function AiAssistantDrawer() {
 
               {msg.role === 'model' && (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-black/5 pt-1.5 dark:border-white/5">
-                  <span className="max-w-[155px] truncate text-[9.5px] opacity-55">
-                    {msg.model ? msg.model.replace(/:free$/, '') : ''}
-                    {msg.durationSec !== undefined ? ` · ${msg.durationSec}s` : ''}
-                  </span>
+                  <div className="flex min-w-0 max-w-[175px] items-center gap-1 text-[9.5px] opacity-60">
+                    <span className="truncate">
+                      {msg.model ? msg.model.replace(/:free$/, '') : ''}
+                    </span>
+                    {msg.durationSec !== undefined && (
+                      <span className="shrink-0">· {msg.durationSec}s</span>
+                    )}
+                  </div>
 
                   <div className="flex items-center gap-1">
                     <button
@@ -786,7 +1053,7 @@ export function AiAssistantDrawer() {
           ))
         )}
 
-        {loading && !hasVisibleStreamingContent && (
+        {loading && streamingSubject === aiSubject && !hasVisibleStreamingContent && (
           <div className="flex items-center gap-2 px-2 text-xs opacity-70">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
             <span>{t.ai.thinking}</span>
@@ -878,6 +1145,8 @@ export function AiAssistantDrawer() {
           </button>
         </div>
       </div>
+        </>
+      )}
     </aside>
   );
 }

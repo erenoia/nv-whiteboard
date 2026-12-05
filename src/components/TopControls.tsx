@@ -23,7 +23,7 @@ import {
 } from '../store/whiteboardStore';
 
 export function TopControls() {
-  const { t, locale, setLocale } = useTranslation();
+  const { t, dir, locale, setLocale } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [showByok, setShowByok] = useState(false);
   const background = useWhiteboardStore((s) => s.background);
@@ -71,11 +71,7 @@ export function TopControls() {
   return (
     <div
       ref={containerRef}
-      style={{
-        top: 'max(0.875rem, env(safe-area-inset-top))',
-        right: 'max(0.875rem, env(safe-area-inset-right))',
-      }}
-      className="pointer-events-auto fixed z-30 flex items-center gap-1 sm:gap-2"
+      className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-2"
       onPointerDown={(e) => e.stopPropagation()}
     >
       {/* Background Selector Pill */}
@@ -109,7 +105,7 @@ export function TopControls() {
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{label}</span>
+              <span className="hidden lg:inline">{label}</span>
             </button>
           );
         })}
@@ -183,7 +179,8 @@ export function TopControls() {
 
         {settingsOpen && (
           <div
-            className={`absolute top-11 right-0 z-40 max-h-[75dvh] w-64 overflow-y-auto rounded-2xl border p-3 shadow-xl backdrop-blur-xl ${
+            dir={dir}
+            className={`absolute top-11 right-0 z-40 max-h-[75dvh] w-64 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border p-3 shadow-xl backdrop-blur-xl ${
               darkMode
                 ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
                 : 'border-zinc-200/90 bg-white/95 text-zinc-800'

@@ -303,11 +303,11 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
             <span className="hidden md:inline">{t.gallery.actions.scanFolder}</span>
           </button>
 
-          {/* Import .nvn.gz */}
+          {/* Import .vn.gz (also accepts legacy .nvn.gz) */}
           <input
             ref={fileInputRef}
             type="file"
-            accept=".gz,.nvn.gz"
+            accept=".gz,.vn.gz,.nvn.gz"
             className="hidden"
             onChange={(e) => {
               void handleImportFile(e.target.files?.[0]);

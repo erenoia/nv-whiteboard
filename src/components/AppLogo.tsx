@@ -14,10 +14,11 @@ export interface AppLogoProps {
  */
 export function AppLogo({ customMark, darkMode = false, className = '' }: AppLogoProps) {
   const { t } = useTranslation();
+  const baseDisplay = /\bhidden\b/.test(className) ? '' : 'inline-flex';
 
   return (
     <div
-      className={`inline-flex items-center gap-2.5 rounded-full px-3.5 py-1.5 backdrop-blur-md shadow-sm border transition-colors ${
+      className={`${baseDisplay} items-center gap-2.5 rounded-full px-3.5 py-1.5 backdrop-blur-md shadow-sm border transition-colors ${
         darkMode
           ? 'bg-zinc-900/80 border-zinc-700/70 text-zinc-100'
           : 'bg-white/85 border-zinc-200/80 text-zinc-800'

@@ -262,7 +262,12 @@ export async function listDriveBoardFiles(
   };
 
   return (data.files ?? [])
-    .filter((f) => f.name.endsWith('.nvn.gz') || Boolean(f.appProperties?.boardId))
+    .filter(
+      (f) =>
+        f.name.endsWith('.vn.gz') ||
+        f.name.endsWith('.nvn.gz') ||
+        Boolean(f.appProperties?.boardId)
+    )
     .map((f) => ({
       id: f.id,
       name: f.name,
@@ -332,7 +337,7 @@ export async function uploadBoardFile(
 ): Promise<{ id: string; modifiedTimeMs: number; headRevisionId?: string }> {
   const boundary = `nvn_boundary_${Date.now().toString(36)}`;
   const metadataBase = {
-    name: `${board.id}.nvn.gz`,
+    name: `${board.id}.vn.gz`,
     appProperties: {
       boardId: board.id,
       updatedAt: String(board.updatedAt),

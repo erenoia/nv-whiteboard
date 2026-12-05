@@ -62,7 +62,7 @@ export const tr = {
       rename: 'Yeniden Adlandır',
       duplicate: 'Çoğalt',
       delete: 'Sil',
-      importBackup: '.nvn.gz İçe Aktar',
+      importBackup: '.vn.gz İçe Aktar',
       scanFolder: 'Klasör Tara',
       backToBoards: 'Tahtalara Dön',
       switchBoard: 'Tahtalar',

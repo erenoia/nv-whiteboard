@@ -62,7 +62,7 @@ export const de = {
       rename: 'Umbenennen',
       duplicate: 'Duplizieren',
       delete: 'Löschen',
-      importBackup: '.nvn.gz importieren',
+      importBackup: '.vn.gz importieren',
       scanFolder: 'Ordner scannen',
       backToBoards: 'Zurück zur Übersicht',
       switchBoard: 'Tafeln',

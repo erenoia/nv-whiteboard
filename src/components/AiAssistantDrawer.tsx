@@ -34,7 +34,7 @@ import {
   type AiChatSession,
 } from '../storage/aiHistoryDb';
 import { useWhiteboardStore, type AiSubject } from '../store/whiteboardStore';
-import { extractBoardContext } from '../utils/boardContext';
+import { captureAutoBoardSnapshotBase64, extractBoardContext } from '../utils/boardContext';
 import { normalizeLatexDelimiters, processSuperscriptInputChange } from '../utils/mathFormat';
 
 interface HastNode {
@@ -203,7 +203,7 @@ function extractOpenAiChunkText(raw: unknown): string {
 }
 
 export function AiAssistantDrawer() {
-  const { t, format } = useTranslation();
+  const { t, locale } = useTranslation();
   const aiPanelOpen = useWhiteboardStore((s) => s.aiPanelOpen);
   const setAiPanelOpen = useWhiteboardStore((s) => s.setAiPanelOpen);
   const aiSnippedImage = useWhiteboardStore((s) => s.aiSnippedImage);
@@ -215,6 +215,7 @@ export function AiAssistantDrawer() {
   const aiSubject = useWhiteboardStore((s) => s.aiSubject);
   const setAiSubject = useWhiteboardStore((s) => s.setAiSubject);
   const elements = useWhiteboardStore((s) => s.elements);
+  const camera = useWhiteboardStore((s) => s.camera);
   const activeBoardTitle = useWhiteboardStore((s) => s.activeBoardTitle);
   const insertCalculatorText = useWhiteboardStore((s) => s.insertCalculatorText);
   const insertFormulaToBoard = useWhiteboardStore((s) => s.insertFormulaToBoard);
@@ -225,6 +226,7 @@ export function AiAssistantDrawer() {
     () => extractBoardContext(elements, activeBoardTitle),
     [elements, activeBoardTitle]
   );
+  const hasBoardContent = boardSummary.readableCount > 0 || boardSummary.visualCount > 0;
 
   const [messagesBySubject, setMessagesBySubject] = useState<Record<AiSubject, ChatMessage[]>>({
     general: [],
@@ -413,9 +415,9 @@ export function AiAssistantDrawer() {
     setHistorySessions([]);
   };
 
-  const handleSend = async () => {
+  const handleSend = async (overridePrompt?: string) => {
     if (isOfflineBlocked || loading) return;
-    const trimmed = prompt.trim();
+    const trimmed = (overridePrompt ?? prompt).trim();
     if (!trimmed && !aiSnippedImage) return;
 
     const targetSubject = aiSubject;
@@ -428,7 +430,7 @@ export function AiAssistantDrawer() {
       imagePreview: aiSnippedImage?.previewUrl,
       createdAt: Date.now(),
     };
-    const attachedBase64 = aiSnippedImage?.base64;
+    const manualSnipBase64 = aiSnippedImage?.base64;
     const priorMessages = messagesBySubject[targetSubject].slice(-6);
     const modelMsgId = `${Date.now()}-m`;
     const startedAt = performance.now();
@@ -440,8 +442,10 @@ export function AiAssistantDrawer() {
       persistSubjectThread(targetSubject, nextList);
       return nextAll;
     });
-    setPrompt('');
-    setPromptSupMode(false);
+    if (!overridePrompt) {
+      setPrompt('');
+      setPromptSupMode(false);
+    }
     clearAiSnippedImage();
     setLoading(true);
     setStreamingId(modelMsgId);
@@ -449,6 +453,13 @@ export function AiAssistantDrawer() {
     scrollToBottom();
 
     try {
+      // Automatically capture handwritten strokes/diagrams/images when Reading Board is active
+      const autoBoardBase64 =
+        !manualSnipBase64 && readBoardContext && boardSummary.visualCount > 0
+          ? await captureAutoBoardSnapshotBase64(elements, camera, theme)
+          : null;
+      const attachedBase64 = manualSnipBase64 || autoBoardBase64 || undefined;
+
       if (isLocalMode) {
         const localBase = (aiConfig.localBaseUrl || 'http://localhost:11434/v1')
           .trim()
@@ -735,13 +746,55 @@ export function AiAssistantDrawer() {
   const hasVisibleStreamingContent =
     streamingId !== null && messages.some((m) => m.id === streamingId && m.text.length > 0);
 
+  const quickActions = useMemo(
+    () =>
+      locale === 'ar'
+        ? [
+            {
+              label: t.ai.quickActions.explainBoard,
+              prompt: 'اقرأ ما على السبورة الآن واشرح الفكرة والموضوع خطوة بخطوة بشكل منظم.',
+            },
+            {
+              label: t.ai.quickActions.solveStep,
+              prompt: 'حل المسألة الموجودة على السبورة خطوة بخطوة مع توضيح القوانين والنتيجة النهائية.',
+            },
+            {
+              label: t.ai.quickActions.checkWork,
+              prompt: 'راجع الحل أو الخطوات المكتوبة على السبورة وصحح أي خطأ إن وجد.',
+            },
+            {
+              label: t.ai.quickActions.quizMe,
+              prompt: 'اعطني سؤال تدريب سريع مع خيارات أو خطوات بناءً على موضوع السبورة الحالية.',
+            },
+          ]
+        : [
+            {
+              label: t.ai.quickActions.explainBoard,
+              prompt: 'Read everything on the board and explain the topic and scope clearly in structured sections.',
+            },
+            {
+              label: t.ai.quickActions.solveStep,
+              prompt: 'Solve the problem shown on the board step-by-step and highlight the final answer.',
+            },
+            {
+              label: t.ai.quickActions.checkWork,
+              prompt: 'Review my work on the board, verify each step, and point out any mistakes if present.',
+            },
+            {
+              label: t.ai.quickActions.quizMe,
+              prompt: 'Create a quick practice question based on the current board topic to test my understanding.',
+            },
+          ],
+    [locale, t.ai.quickActions]
+  );
+
   return (
     <aside
       style={{
-        top: 'max(3.5rem, calc(env(safe-area-inset-top) + 3rem))',
+        top: 'max(4rem, calc(env(safe-area-inset-top) + 3.25rem))',
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`pointer-events-auto fixed inset-e-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.75rem)] z-30 flex w-[350px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:inset-e-[calc(max(0.75rem,env(safe-area-inset-right))+3.5rem)] sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3rem)] sm:w-[420px] ${
+      className={`pointer-events-auto fixed inset-e-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.75rem)] z-30 flex w-[350px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:inset-e-[calc(max(0.75rem,env(safe-area-inset-right))+3.5rem)] sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.75rem)] sm:w-[410px] ${
         darkMode
           ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
           : 'border-zinc-200/90 bg-white/95 text-zinc-800'
@@ -850,7 +903,7 @@ export function AiAssistantDrawer() {
             })}
           </div>
 
-          {boardSummary.readableCount > 0 && (
+          {hasBoardContent && (
             <div className="mt-1.5 flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -868,9 +921,7 @@ export function AiAssistantDrawer() {
               >
                 <BookOpen className="h-3 w-3 shrink-0" />
                 <span>
-                  {readBoardContext
-                    ? format(t.ai.readingBoard, { count: boardSummary.readableCount })
-                    : t.ai.readingBoardOff}
+                  {readBoardContext ? t.ai.readingBoard : t.ai.readingBoardOff}
                 </span>
               </button>
             </div>
@@ -1116,12 +1167,32 @@ export function AiAssistantDrawer() {
         )}
       </div>
 
-      {/* Input & Vision Snip Controls */}
+      {/* Input, Quick Actions & Vision Snip Controls */}
       <div
         className={`border-t p-2.5 ${
           darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
         }`}
       >
+        {hasBoardContent && !isOfflineBlocked && (
+          <div className="mb-2 flex items-center gap-1 overflow-x-auto pb-0.5">
+            {quickActions.map((act) => (
+              <button
+                key={act.label}
+                type="button"
+                disabled={loading}
+                onClick={() => void handleSend(act.prompt)}
+                className={`shrink-0 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition-colors disabled:opacity-45 ${
+                  darkMode
+                    ? 'border-zinc-700/80 bg-zinc-800/70 text-zinc-200 hover:border-blue-500/50 hover:bg-blue-500/15 hover:text-blue-300'
+                    : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-blue-400/60 hover:bg-blue-50 hover:text-blue-700'
+                }`}
+              >
+                {act.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {aiSnippedImage && (
           <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-blue-500/30 bg-blue-500/10 p-1.5">
             <img

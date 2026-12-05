@@ -1,4 +1,13 @@
-import type { CanvasElement } from '../engine';
+import {
+  boundsIntersect,
+  computeBoardContentBounds,
+  exportBoardRegionWebPBlob,
+  getViewportWorldBounds,
+  type Bounds,
+  type CameraState,
+  type CanvasElement,
+  type ThemeMode,
+} from '../engine';
 
 export interface BoardContextSummary {
   text: string;
@@ -61,7 +70,7 @@ export function extractBoardContext(
         lines.push(`[Graph] ${exprs.join(', ')}`);
         readableCount++;
       }
-    } else {
+    } else if (el.type !== 'eraser') {
       visualCount++;
     }
   }
@@ -75,14 +84,69 @@ export function extractBoardContext(
       ? `Board Title: ${boardTitle.trim()}`
       : '';
   const body = lines.join('\n');
-  const visualLine =
-    visualCount > 0 ? `[Board also has ${visualCount} handwritten strokes/shapes/images]` : '';
 
-  const combined = [header, body, visualLine].filter(Boolean).join('\n');
+  const combined = [header, body].filter(Boolean).join('\n');
   const text =
     combined.length > MAX_CONTEXT_CHARS
       ? `${combined.slice(0, MAX_CONTEXT_CHARS - 3)}...`
       : combined;
 
   return { text, readableCount, visualCount };
+}
+
+/**
+ * Captures a compact WebP snapshot of the active board's visible handwritten strokes,
+ * diagrams, shapes, and images (prioritizing the visible viewport, falling back to full board bounds).
+ */
+export async function captureAutoBoardSnapshotBase64(
+  elements: readonly CanvasElement[],
+  camera: CameraState,
+  theme: ThemeMode
+): Promise<string | null> {
+  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const viewBounds = getViewportWorldBounds(viewportW, viewportH, camera);
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let hasVisible = false;
+
+  for (const el of elements) {
+    if (el.type === 'eraser') continue;
+    if (boundsIntersect(el.bounds, viewBounds)) {
+      hasVisible = true;
+      if (el.bounds[0] < minX) minX = el.bounds[0];
+      if (el.bounds[1] < minY) minY = el.bounds[1];
+      if (el.bounds[2] > maxX) maxX = el.bounds[2];
+      if (el.bounds[3] > maxY) maxY = el.bounds[3];
+    }
+  }
+
+  const rawBounds: Bounds | null = hasVisible
+    ? [minX, minY, maxX, maxY]
+    : computeBoardContentBounds(elements);
+  if (!rawBounds) return null;
+
+  const pad = 28;
+  const targetBounds: Bounds = [
+    rawBounds[0] - pad,
+    rawBounds[1] - pad,
+    rawBounds[2] + pad,
+    rawBounds[3] + pad,
+  ];
+
+  const blob = await exportBoardRegionWebPBlob(elements, targetBounds, theme);
+  if (!blob) return null;
+
+  const dataUrl = await new Promise<string>((resolve) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(blob);
+  });
+
+  if (!dataUrl) return null;
+  return dataUrl.includes(',') ? dataUrl.split(',')[1] ?? '' : dataUrl;
 }

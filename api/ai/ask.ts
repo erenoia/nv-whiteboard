@@ -23,7 +23,7 @@ const ipRequests = new Map<string, number[]>();
 
 const STRICT_LATEX_RULE =
   'Always respond in the same language as the user (e.g. Arabic, English, French, Spanish, German, Chinese, Portuguese, Turkish). ' +
-  'Keep explanations focused, accurate, and well-paced. ' +
+  'Organize every explanation cleanly with clear short sections or numbered steps, concise bullet points, and a clearly highlighted final result. ' +
   'ALWAYS format every exponent, fraction, root, Greek letter, and math/physics symbol in proper LaTeX ($5^{2}$, $\\pi$, $\\frac{1}{2}$, $\\theta$, $\\times$, $\\sqrt{x}$, $\\Delta$, $10^{-6}$) using $...$ for inline math and $$...$$ for display equations — NEVER write raw ^ characters like 5^2 or x^2 in plain text or backticks, and never write pi or 2*sin(30) unformatted in prose.';
 
 export function buildSubjectSystemInstruction(subject: AiSubject): string {
@@ -82,6 +82,7 @@ function resolveCandidateModels(
     return uniqueModels([
       process.env.AI_MODEL_VISION || DEFAULT_VISION_MODEL,
       'google/gemma-4-26b-a4b-it:free',
+      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
       FALLBACK_ROUTER_MODEL,
     ]);
   }
@@ -555,14 +556,21 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const base64Data = rawImage.includes(',') ? rawImage.split(',')[1] ?? '' : rawImage;
   const hasImage = Boolean(base64Data);
 
-  const systemInstruction = rawBoardContext
-    ? `${buildSubjectSystemInstruction(subject)}\n\n` +
-      `CURRENT WHITEBOARD CONTEXT (written on the user's active board — use this to understand the topic, notation, and scope of explanation, and tailor your answer directly to it):\n` +
-      `${rawBoardContext}`
-    : buildSubjectSystemInstruction(subject);
+  const baseInstruction = buildSubjectSystemInstruction(subject);
+  const contextParts: string[] = [baseInstruction];
+  if (hasImage) {
+    contextParts.push(
+      'An image of the student\'s whiteboard (including handwritten ink strokes, equations, diagrams, shapes, and annotations) is attached. Read all handwritten and drawn visual content directly from the image carefully before answering.'
+    );
+  }
+  if (rawBoardContext) {
+    contextParts.push(
+      `EXTRACTED TEXT / FORMULAS ON THE BOARD (use together with any attached board image to understand topic, notation, and scope):\n${rawBoardContext}`
+    );
+  }
 
   const messages: ChatMessagePayload[] = [
-    { role: 'system', content: systemInstruction },
+    { role: 'system', content: contextParts.join('\n\n') },
   ];
 
   if (Array.isArray(body.history)) {

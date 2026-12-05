@@ -1,0 +1,883 @@
+import { useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import rehypeKatex from 'rehype-katex';
+import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import {
+  Check,
+  Copy,
+  Crop,
+  Loader2,
+  PlusCircle,
+  Send,
+  Sparkles,
+  Trash2,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { useTranslation } from '../i18n';
+import { useWhiteboardStore, type AiSubject } from '../store/whiteboardStore';
+import { normalizeLatexDelimiters } from '../utils/mathFormat';
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'model';
+  text: string;
+  imagePreview?: string;
+  model?: string;
+  durationSec?: number;
+}
+
+interface HastNode {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+}
+
+function getHastText(node: HastNode): string {
+  if (typeof node.value === 'string') return node.value;
+  if (!Array.isArray(node.children)) return '';
+  return node.children.map(getHastText).join('');
+}
+
+function rehypeWrapDisplayMath() {
+  return (tree: HastNode) => {
+    const walk = (parent: HastNode) => {
+      if (!Array.isArray(parent.children)) return;
+      for (let i = 0; i < parent.children.length; i++) {
+        const child = parent.children[i];
+        if (!child || child.type !== 'element') {
+          if (child) walk(child);
+          continue;
+        }
+        const classes = Array.isArray(child.properties?.className)
+          ? (child.properties.className as unknown[])
+          : [];
+        const isMathDisplay = classes.includes('math-display');
+        const isMathCodeBlock =
+          child.tagName === 'pre' &&
+          Array.isArray(child.children) &&
+          child.children[0]?.tagName === 'code' &&
+          Array.isArray(child.children[0]?.properties?.className) &&
+          (child.children[0].properties.className as unknown[]).includes('language-math');
+
+        if (isMathDisplay || isMathCodeBlock) {
+          const rawLatex = getHastText(child).trim();
+          if (rawLatex) {
+            parent.children[i] = {
+              type: 'element',
+              tagName: 'div',
+              properties: { 'data-nvn-display-latex': rawLatex },
+              children: [child],
+            };
+            continue;
+          }
+        }
+        walk(child);
+      }
+    };
+    walk(tree);
+  };
+}
+
+function buildLocalSubjectInstruction(subject: AiSubject): string {
+  const latexRule =
+    'Always respond in the same language as the user (e.g. Arabic, English, French, Spanish, German, Chinese, Portuguese, Turkish). ' +
+    'Keep explanations focused, accurate, and well-paced. ' +
+    'ALWAYS format every exponent, fraction, root, Greek letter, and math/physics symbol in proper LaTeX ($5^2$, $\\pi$, $\\frac{1}{2}$, $\\theta$, $\\times$, $\\sqrt{x}$, $\\Delta$) using $...$ for inline math and $$...$$ for display equations — NEVER write raw 5^2, pi, or 2*sin(30) in prose.';
+  switch (subject) {
+    case 'math':
+      return (
+        'You are a clear, concise step-by-step algebra, calculus, and trigonometry tutor inside NV Whiteboard. ' +
+        'Explicitly verify degrees vs radians when trigonometric functions appear, and check final results. ' +
+        latexRule
+      );
+    case 'physics':
+      return (
+        'You are a structured physics and engineering tutor inside NV Whiteboard. ' +
+        'List given values, state the governing formula, maintain consistent SI units, and show concise substitution. ' +
+        latexRule
+      );
+    case 'science':
+      return (
+        'You are a clear, concise science tutor inside NV Whiteboard. ' +
+        'Use structured bullet points and balanced scientific/chemical formulas. ' +
+        latexRule
+      );
+    default:
+      return (
+        'You are a fast, helpful multilingual study assistant inside NV Whiteboard. ' +
+        latexRule
+      );
+  }
+}
+
+function RichMathMessage({
+  text,
+  darkMode,
+  insertFormulaLabel,
+  onInsertFormula,
+}: {
+  text: string;
+  darkMode: boolean;
+  insertFormulaLabel: string;
+  onInsertFormula: (latex: string) => void;
+}) {
+  const normalized = useMemo(() => normalizeLatexDelimiters(text), [text]);
+
+  return (
+    <div dir="auto" className="nvn-ai-markdown caret-transparent select-text text-xs leading-relaxed break-words">
+      <ReactMarkdown
+        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]}
+        rehypePlugins={[
+          rehypeWrapDisplayMath as never,
+          [rehypeKatex, { strict: 'ignore', throwOnError: false }],
+        ]}
+        components={{
+          div({ children, ...props }) {
+            const latex = (props as Record<string, unknown>)['data-nvn-display-latex'];
+            if (typeof latex === 'string' && latex.trim()) {
+              return (
+                <div
+                  className={`my-2 rounded-xl border px-2.5 py-2 ${
+                    darkMode
+                      ? 'border-white/10 bg-white/[0.04]'
+                      : 'border-black/8 bg-black/[0.025]'
+                  }`}
+                >
+                  <div dir="ltr" className="overflow-x-auto py-0.5">
+                    {children}
+                  </div>
+                  <div className="mt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => onInsertFormula(latex)}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                        darkMode
+                          ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500/30'
+                          : 'bg-blue-50 text-blue-600 hover:bg-blue-100'
+                      }`}
+                    >
+                      <PlusCircle className="h-2.5 w-2.5" />
+                      <span>{insertFormulaLabel}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+            return <div {...props}>{children}</div>;
+          },
+        }}
+      >
+        {normalized}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+function extractOpenAiChunkText(raw: unknown): string {
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw)) {
+    return raw
+      .map((part) => {
+        if (part && typeof part === 'object' && 'text' in part) {
+          const val = (part as { text?: unknown }).text;
+          return typeof val === 'string' ? val : '';
+        }
+        return '';
+      })
+      .join('');
+  }
+  return '';
+}
+
+export function AiAssistantDrawer() {
+  const { t } = useTranslation();
+  const aiPanelOpen = useWhiteboardStore((s) => s.aiPanelOpen);
+  const setAiPanelOpen = useWhiteboardStore((s) => s.setAiPanelOpen);
+  const aiSnippedImage = useWhiteboardStore((s) => s.aiSnippedImage);
+  const clearAiSnippedImage = useWhiteboardStore((s) => s.clearAiSnippedImage);
+  const activeTool = useWhiteboardStore((s) => s.activeTool);
+  const selectTool = useWhiteboardStore((s) => s.selectTool);
+  const isOnline = useWhiteboardStore((s) => s.isOnline);
+  const aiConfig = useWhiteboardStore((s) => s.aiConfig);
+  const aiSubject = useWhiteboardStore((s) => s.aiSubject);
+  const setAiSubject = useWhiteboardStore((s) => s.setAiSubject);
+  const insertCalculatorText = useWhiteboardStore((s) => s.insertCalculatorText);
+  const insertFormulaToBoard = useWhiteboardStore((s) => s.insertFormulaToBoard);
+  const theme = useWhiteboardStore((s) => s.theme);
+
+  const [messagesBySubject, setMessagesBySubject] = useState<Record<AiSubject, ChatMessage[]>>({
+    general: [],
+    math: [],
+    physics: [],
+    science: [],
+  });
+  const [prompt, setPrompt] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [streamingId, setStreamingId] = useState<string | null>(null);
+  const [errorBySubject, setErrorBySubject] = useState<Partial<Record<AiSubject, string | null>>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  if (!aiPanelOpen) return null;
+
+  const messages = messagesBySubject[aiSubject];
+  const errorMsg = errorBySubject[aiSubject] ?? null;
+  const setSubjectError = (subject: AiSubject, message: string | null) => {
+    setErrorBySubject((prev) => ({ ...prev, [subject]: message }));
+  };
+
+  const darkMode = theme === 'dark';
+  const isSnipping = activeTool === 'ai-snip';
+  const isLocalMode = aiConfig.mode === 'local';
+  const isOfflineBlocked = !isOnline && !isLocalMode;
+
+  const scrollToBottom = () => {
+    window.setTimeout(() => {
+      listRef.current?.scrollTo({
+        top: listRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
+    }, 30);
+  };
+
+  const upsertStreamingMessage = (
+    targetSubject: AiSubject,
+    msgId: string,
+    delta: string,
+    modelName?: string,
+    durationSec?: number
+  ) => {
+    setMessagesBySubject((prev) => {
+      const list = prev[targetSubject];
+      const idx = list.findIndex((m) => m.id === msgId);
+      if (idx === -1) {
+        return {
+          ...prev,
+          [targetSubject]: [
+            ...list,
+            {
+              id: msgId,
+              role: 'model',
+              text: delta,
+              model: modelName,
+              durationSec,
+            },
+          ],
+        };
+      }
+      const nextList = [...list];
+      const existing = nextList[idx];
+      nextList[idx] = {
+        ...existing,
+        text: existing.text + delta,
+        model: modelName || existing.model,
+        durationSec: durationSec ?? existing.durationSec,
+      };
+      return {
+        ...prev,
+        [targetSubject]: nextList,
+      };
+    });
+  };
+
+  const handleSend = async () => {
+    if (isOfflineBlocked || loading) return;
+    const trimmed = prompt.trim();
+    if (!trimmed && !aiSnippedImage) return;
+
+    const targetSubject = aiSubject;
+    setSubjectError(targetSubject, null);
+    const userMsg: ChatMessage = {
+      id: `${Date.now()}-u`,
+      role: 'user',
+      text: trimmed || t.ai.snipArea,
+      imagePreview: aiSnippedImage?.previewUrl,
+    };
+    const attachedBase64 = aiSnippedImage?.base64;
+    const priorMessages = messagesBySubject[targetSubject].slice(-6);
+    const modelMsgId = `${Date.now()}-m`;
+    const startedAt = performance.now();
+
+    setMessagesBySubject((prev) => ({
+      ...prev,
+      [targetSubject]: [...prev[targetSubject], userMsg],
+    }));
+    setPrompt('');
+    clearAiSnippedImage();
+    setLoading(true);
+    setStreamingId(modelMsgId);
+    scrollToBottom();
+
+    try {
+      if (isLocalMode) {
+        const localBase = (aiConfig.localBaseUrl || 'http://localhost:11434/v1')
+          .trim()
+          .replace(/\/+$/, '');
+        const localModel = aiConfig.localModel.trim() || 'gemma4';
+        const historyMessages = priorMessages.map((m) => ({
+          role: m.role === 'model' ? ('assistant' as const) : ('user' as const),
+          content: m.text,
+        }));
+        const userContent = attachedBase64
+          ? [
+              {
+                type: 'text' as const,
+                text: trimmed || 'Analyze this board selection and explain clearly.',
+              },
+              {
+                type: 'image_url' as const,
+                image_url: { url: `data:image/webp;base64,${attachedBase64}` },
+              },
+            ]
+          : trimmed;
+
+        const res = await fetch(`${localBase}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: localModel,
+            messages: [
+              { role: 'system', content: buildLocalSubjectInstruction(targetSubject) },
+              ...historyMessages,
+              { role: 'user', content: userContent },
+            ],
+            temperature: 0.3,
+            max_tokens: 1000,
+            stream: true,
+          }),
+        });
+
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('text/event-stream') && res.body) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let buffer = '';
+          let activeModel = localModel;
+
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split(/\r?\n/);
+              buffer = lines.pop() ?? '';
+
+              let chunkDelta = '';
+              for (const rawLine of lines) {
+                const line = rawLine.trim();
+                if (!line.startsWith('data:')) continue;
+                const payloadStr = line.slice(5).trim();
+                if (!payloadStr || payloadStr === '[DONE]') continue;
+                try {
+                  const parsed = JSON.parse(payloadStr) as {
+                    model?: string;
+                    choices?: Array<{
+                      delta?: { content?: unknown };
+                      message?: { content?: unknown };
+                    }>;
+                  };
+                  if (parsed.model) activeModel = parsed.model;
+                  const deltaText =
+                    extractOpenAiChunkText(parsed.choices?.[0]?.delta?.content) ||
+                    extractOpenAiChunkText(parsed.choices?.[0]?.message?.content);
+                  if (deltaText) chunkDelta += deltaText;
+                } catch {
+                  // Ignore partial SSE chunk
+                }
+              }
+
+              if (chunkDelta) {
+                upsertStreamingMessage(targetSubject, modelMsgId, chunkDelta, activeModel);
+              }
+            }
+          } finally {
+            reader.releaseLock();
+          }
+
+          const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
+          upsertStreamingMessage(targetSubject, modelMsgId, '', activeModel, elapsedSec);
+        } else {
+          const data = (await res.json().catch(() => ({}))) as {
+            model?: string;
+            choices?: Array<{ message?: { content?: unknown } }>;
+            error?: { message?: string };
+          };
+          const reply = extractOpenAiChunkText(data.choices?.[0]?.message?.content).trim();
+          if (!res.ok || !reply) {
+            setSubjectError(
+              targetSubject,
+              data.error?.message || `Local model request failed (${res.status})`
+            );
+          } else {
+            const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
+            upsertStreamingMessage(
+              targetSubject,
+              modelMsgId,
+              reply,
+              data.model || localModel,
+              elapsedSec
+            );
+          }
+        }
+      } else {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream',
+        };
+        if (aiConfig.mode === 'byok') {
+          if (aiConfig.byokBaseUrl.trim()) {
+            headers['x-ai-base-url'] = aiConfig.byokBaseUrl.trim();
+          }
+          if (aiConfig.byokModel.trim()) {
+            headers['x-ai-model'] = aiConfig.byokModel.trim();
+          }
+          if (aiConfig.byokApiKey.trim()) {
+            headers['x-ai-api-key'] = aiConfig.byokApiKey.trim();
+          }
+        }
+
+        const res = await fetch('/api/ai/ask', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            prompt: trimmed,
+            subject: targetSubject,
+            stream: true,
+            ...(attachedBase64
+              ? { imageBase64: attachedBase64, mimeType: 'image/webp' }
+              : {}),
+            history: priorMessages.map((m) => ({ role: m.role, text: m.text })),
+          }),
+        });
+
+        const contentType = res.headers.get('content-type') || '';
+
+        if (res.ok && contentType.includes('text/event-stream') && res.body) {
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let buffer = '';
+          let activeModel: string | undefined;
+          let streamErr: string | null = null;
+          let receivedAnyText = false;
+
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split(/\r?\n/);
+              buffer = lines.pop() ?? '';
+
+              let chunkDelta = '';
+              let isDoneEvent = false;
+              for (const rawLine of lines) {
+                const line = rawLine.trim();
+                if (!line.startsWith('data:')) continue;
+                const payloadStr = line.slice(5).trim();
+                if (!payloadStr || payloadStr === '[DONE]') {
+                  isDoneEvent = true;
+                  continue;
+                }
+                try {
+                  const parsed = JSON.parse(payloadStr) as {
+                    delta?: string;
+                    model?: string;
+                    done?: boolean;
+                    error?: string;
+                  };
+                  if (parsed.error) {
+                    streamErr = parsed.error;
+                    break;
+                  }
+                  if (parsed.model) activeModel = parsed.model;
+                  if (parsed.delta) {
+                    chunkDelta += parsed.delta;
+                    receivedAnyText = true;
+                  }
+                  if (parsed.done) isDoneEvent = true;
+                } catch {
+                  // Ignore partial JSON lines
+                }
+              }
+
+              if (chunkDelta) {
+                upsertStreamingMessage(targetSubject, modelMsgId, chunkDelta, activeModel);
+              }
+              if (streamErr || isDoneEvent) break;
+            }
+          } finally {
+            reader.releaseLock();
+          }
+
+          if (streamErr && !receivedAnyText) {
+            setSubjectError(targetSubject, streamErr);
+          } else if (receivedAnyText) {
+            const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
+            upsertStreamingMessage(targetSubject, modelMsgId, '', activeModel, elapsedSec);
+          } else {
+            setSubjectError(targetSubject, 'Empty response from AI provider');
+          }
+        } else {
+          const data = (await res.json().catch(() => ({}))) as {
+            reply?: string;
+            model?: string;
+            error?: string;
+          };
+
+          if (!res.ok || !data.reply) {
+            setSubjectError(targetSubject, data.error || 'Request failed');
+          } else {
+            const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
+            upsertStreamingMessage(targetSubject, modelMsgId, data.reply, data.model, elapsedSec);
+          }
+        }
+      }
+    } catch {
+      setSubjectError(
+        targetSubject,
+        isLocalMode
+          ? 'Could not reach local model. Ensure Ollama/LM Studio is running (with OLLAMA_ORIGINS=*).'
+          : 'Network error reaching AI service.'
+      );
+    } finally {
+      setLoading(false);
+      setStreamingId(null);
+      scrollToBottom();
+    }
+  };
+
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  const handleInsertReply = (text: string) => {
+    const trimmed = text.trim();
+    const displayMatch = /^\$\$([\s\S]+?)\$\$$/.exec(trimmed);
+    if (displayMatch) {
+      insertFormulaToBoard(displayMatch[1].trim());
+      return;
+    }
+    insertCalculatorText(trimmed);
+  };
+
+  const subjectOptions: Array<{ id: AiSubject; label: string }> = [
+    { id: 'general', label: t.ai.subjects.general },
+    { id: 'math', label: t.ai.subjects.math },
+    { id: 'physics', label: t.ai.subjects.physics },
+    { id: 'science', label: t.ai.subjects.science },
+  ];
+
+  const hasVisibleStreamingContent =
+    streamingId !== null && messages.some((m) => m.id === streamingId && m.text.length > 0);
+
+  return (
+    <aside
+      style={{
+        top: 'max(4rem, calc(env(safe-area-inset-top) + 3.25rem))',
+        insetInlineEnd: 'max(0.75rem, env(safe-area-inset-right))',
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+      className={`pointer-events-auto fixed bottom-[max(8.25rem,calc(env(safe-area-inset-bottom)+7.25rem))] z-30 flex w-[340px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:bottom-[max(7.25rem,calc(env(safe-area-inset-bottom)+6.25rem))] sm:w-[400px] ${
+        darkMode
+          ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+          : 'border-zinc-200/90 bg-white/95 text-zinc-800'
+      }`}
+    >
+      {/* Header */}
+      <div
+        className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${
+          darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
+        }`}
+      >
+        <div className="flex items-center gap-1.5">
+          <Sparkles className="h-4 w-4 text-blue-500" />
+          <span className="text-xs font-semibold">{t.ai.title}</span>
+          {aiConfig.mode !== 'default' && (
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                darkMode
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : 'bg-emerald-50 text-emerald-700'
+              }`}
+            >
+              {aiConfig.mode === 'local' ? t.ai.localActive : t.ai.byokActive}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1">
+          {messages.length > 0 && (
+            <button
+              type="button"
+              title={t.ai.clearChat}
+              aria-label={t.ai.clearChat}
+              onClick={() => {
+                setMessagesBySubject((prev) => ({ ...prev, [aiSubject]: [] }));
+                setSubjectError(aiSubject, null);
+              }}
+              className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+                darkMode
+                  ? 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100'
+                  : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
+              }`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Close AI assistant"
+            onClick={() => setAiPanelOpen(false)}
+            className={`flex h-7 w-7 items-center justify-center rounded-full ${
+              darkMode
+                ? 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
+                : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
+            }`}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Subject Mode Selector */}
+      <div
+        className={`grid grid-cols-4 gap-1 border-b px-3 py-1.5 ${
+          darkMode ? 'border-zinc-800/80 bg-zinc-900/50' : 'border-zinc-200/60 bg-zinc-50/70'
+        }`}
+      >
+        {subjectOptions.map((opt) => {
+          const active = aiSubject === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setAiSubject(opt.id)}
+              aria-pressed={active}
+              className={`min-w-0 truncate rounded-full px-1.5 py-1 text-center text-[10.5px] font-medium transition-colors ${
+                active
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : darkMode
+                    ? 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                    : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Offline Banner */}
+      {isOfflineBlocked && (
+        <div
+          className={`mx-3 mt-2.5 flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+            darkMode
+              ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+              : 'border-amber-200 bg-amber-50 text-amber-800'
+          }`}
+        >
+          <WifiOff className="h-4 w-4 shrink-0" />
+          <span>{t.ai.offlineNotice}</span>
+        </div>
+      )}
+
+      {/* Snipping Active Hint */}
+      {isSnipping && (
+        <div className="mx-3 mt-2.5 flex items-center justify-between rounded-xl border border-blue-500/40 bg-blue-500/15 px-3 py-2 text-xs font-medium text-blue-500">
+          <span>{t.ai.snipActiveHint}</span>
+          <button type="button" onClick={() => selectTool('pen-1')}>
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Messages Feed */}
+      <div ref={listRef} className="flex-1 space-y-2.5 overflow-y-auto p-3">
+        {messages.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center opacity-65">
+            <Sparkles className="h-7 w-7 text-blue-500" />
+            <p className="text-xs leading-relaxed">{t.ai.emptyPrompt}</p>
+          </div>
+        ) : (
+          messages.map((msg) => (
+            <div
+              key={msg.id}
+              className={`rounded-2xl border p-2.5 ${
+                msg.role === 'user'
+                  ? darkMode
+                    ? 'ms-6 border-blue-500/30 bg-blue-500/15 text-zinc-100'
+                    : 'ms-6 border-blue-200 bg-blue-50/75 text-zinc-900'
+                  : darkMode
+                    ? 'me-3 border-zinc-800 bg-zinc-800/60 text-zinc-100'
+                    : 'me-3 border-zinc-200/80 bg-zinc-50 text-zinc-800'
+              }`}
+            >
+              {msg.imagePreview && (
+                <img
+                  src={msg.imagePreview}
+                  alt="Snipped board region"
+                  className="mb-2 max-h-32 w-full rounded-lg border border-black/10 bg-white object-contain"
+                />
+              )}
+
+              <RichMathMessage
+                text={msg.text}
+                darkMode={darkMode}
+                insertFormulaLabel={t.ai.insertFormula}
+                onInsertFormula={insertFormulaToBoard}
+              />
+
+              {msg.role === 'model' && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-black/5 pt-1.5 dark:border-white/5">
+                  <span className="max-w-[155px] truncate text-[9.5px] opacity-55">
+                    {msg.model ? msg.model.replace(/:free$/, '') : ''}
+                    {msg.durationSec !== undefined ? ` · ${msg.durationSec}s` : ''}
+                  </span>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy(msg.id, msg.text)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium transition-colors ${
+                        darkMode
+                          ? 'text-zinc-300 hover:bg-zinc-700'
+                          : 'text-zinc-600 hover:bg-zinc-200/70'
+                      }`}
+                    >
+                      {copiedId === msg.id ? (
+                        <>
+                          <Check className="h-3 w-3 text-emerald-500" />
+                          <span>{t.ai.copied}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          <span>{t.ai.copy}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleInsertReply(msg.text)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                        darkMode
+                          ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500/30'
+                          : 'bg-blue-50 text-blue-600 hover:bg-blue-100'
+                      }`}
+                    >
+                      <PlusCircle className="h-3 w-3" />
+                      <span>{t.ai.insertToBoard}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))
+        )}
+
+        {loading && !hasVisibleStreamingContent && (
+          <div className="flex items-center gap-2 px-2 text-xs opacity-70">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
+            <span>{t.ai.thinking}</span>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-500">
+            {errorMsg}
+          </div>
+        )}
+      </div>
+
+      {/* Input & Vision Snip Controls */}
+      <div
+        className={`border-t p-2.5 ${
+          darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
+        }`}
+      >
+        {aiSnippedImage && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-blue-500/30 bg-blue-500/10 p-1.5">
+            <img
+              src={aiSnippedImage.previewUrl}
+              alt="Captured board area"
+              className="h-10 w-16 rounded-md bg-white object-contain"
+            />
+            <span className="flex-1 truncate text-[11px] font-medium text-blue-500">
+              {t.ai.snipArea}
+            </span>
+            <button
+              type="button"
+              aria-label="Remove attached image"
+              onClick={clearAiSnippedImage}
+              className="rounded-full p-1 text-zinc-400 hover:text-zinc-200"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-end gap-1.5">
+          <button
+            type="button"
+            disabled={isOfflineBlocked}
+            title={t.ai.snipArea}
+            aria-label={t.ai.snipArea}
+            onClick={() => selectTool(isSnipping ? 'pen-1' : 'ai-snip')}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+              isSnipping
+                ? 'border-blue-500 bg-blue-600 text-white'
+                : darkMode
+                  ? 'border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700 disabled:opacity-40'
+                  : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:bg-zinc-100 disabled:opacity-40'
+            }`}
+          >
+            <Crop className="h-4 w-4" />
+          </button>
+
+          <textarea
+            rows={1}
+            dir="auto"
+            disabled={isOfflineBlocked}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+            placeholder={t.ai.placeholder}
+            className={`max-h-24 min-h-[36px] flex-1 resize-none rounded-xl border px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500/40 disabled:opacity-45 ${
+              darkMode
+                ? 'border-zinc-700 bg-zinc-800/80 text-zinc-100 placeholder:text-zinc-500'
+                : 'border-zinc-200 bg-zinc-50 text-zinc-800 placeholder:text-zinc-400'
+            }`}
+          />
+
+          <button
+            type="button"
+            disabled={isOfflineBlocked || loading || (!prompt.trim() && !aiSnippedImage)}
+            title={t.ai.send}
+            aria-label={t.ai.send}
+            onClick={() => void handleSend()}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
+          >
+            <Send className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+}

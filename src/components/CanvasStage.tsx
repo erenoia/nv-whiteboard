@@ -1,0 +1,1260 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  boundsIntersect,
+  buildHighlighterPassPaths,
+  clamp,
+  drawEraserSegment,
+  drawHighlighterNibSegment,
+  elementRegistry,
+  getRulerLengthPx,
+  getViewportWorldBounds,
+  HIGHLIGHTER_LAYER_MAX_ALPHA,
+  HIGHLIGHTER_PASS_ALPHA,
+  isInkLayerElement,
+  projectPointOntoProtractorArc,
+  projectPointOntoRulerEdge,
+  PROTRACTOR_DEFAULT_RADIUS_PX,
+  registerFormulaReadyCallback,
+  registerImageReadyCallback,
+  renderCanvasBackground,
+  RULER_HEIGHT_PX,
+  screenToWorld,
+  toolRegistry,
+  type CameraState,
+  type CanvasElement,
+  type HighlighterElement,
+  type Point2D,
+  type StrokeElement,
+  type ToolContext,
+  type ToolInputPoint,
+} from '../engine';
+import { useTranslation } from '../i18n';
+import {
+  isInkSlotId,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  useWhiteboardStore,
+} from '../store/whiteboardStore';
+import { AiAssistantDrawer } from './AiAssistantDrawer';
+import { CalculatorCard } from './CalculatorCard';
+import { FormulasPanel } from './FormulasPanel';
+import { PDF_PAGE_DRAG_MIME, PdfSidebar } from './PdfSidebar';
+import { PomodoroPill } from './PomodoroPill';
+import { ProtractorOverlay } from './ProtractorOverlay';
+import { RulerOverlay } from './RulerOverlay';
+
+const PALM_REJECTION_COOLDOWN_MS = 500;
+
+type GestureMode = 'idle' | 'tool' | 'pan' | 'pinch' | 'wait-release';
+
+interface TrackedPointer {
+  x: number;
+  y: number;
+  pointerType: string;
+}
+
+function ensureOffscreenCanvas(
+  ref: React.MutableRefObject<HTMLCanvasElement | null>,
+  widthPx: number,
+  heightPx: number
+): HTMLCanvasElement {
+  if (!ref.current) {
+    ref.current = document.createElement('canvas');
+  }
+  const c = ref.current;
+  if (c.width !== widthPx || c.height !== heightPx) {
+    c.width = widthPx;
+    c.height = heightPx;
+  }
+  return c;
+}
+
+function clearOffscreen(c: HTMLCanvasElement | null): void {
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+  }
+}
+
+export function CanvasStage() {
+  const { t } = useTranslation();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Persistent offscreen layer caches
+  const committedPenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const committedHighlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const workingPenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const workingHighlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const activePassCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const compositeHighlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const hasCommittedPenRef = useRef(false);
+  const hasCommittedHighlighterRef = useRef(false);
+  const hasCommittedObjectsRef = useRef(false);
+  const hasCommittedFramesRef = useRef(false);
+  const committedDirtyRef = useRef(true);
+  const isHighlighterDraggingRef = useRef(false);
+  const isAreaEraserDraggingRef = useRef(false);
+  const lastPenActiveAtRef = useRef(0);
+
+  const activeTool = useWhiteboardStore((s) => s.activeTool);
+  const [spacePressed, setSpacePressed] = useState(false);
+  const [isPanDragging, setIsPanDragging] = useState(false);
+  const [viewportSize, setViewportSize] = useState({ width: 1024, height: 768 });
+
+  // Mutable engine refs for zero-overhead 60fps rendering
+  const viewportRef = useRef({ width: 0, height: 0, dpr: 1 });
+  const draftElementRef = useRef<CanvasElement | null>(null);
+  const previewTransformElementsRef = useRef<CanvasElement[] | null>(null);
+  const hiddenIdsRef = useRef<ReadonlySet<string>>(new Set());
+  const rafIdRef = useRef<number | null>(null);
+  const dirtyRef = useRef(true);
+
+  // Pointer & multi-touch gesture refs
+  const activePointersRef = useRef<Map<number, TrackedPointer>>(new Map());
+  const gestureModeRef = useRef<GestureMode>('idle');
+  const activeToolPointerIdRef = useRef<number | null>(null);
+  const panLastRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const pinchPrevRef = useRef<{ midX: number; midY: number; dist: number } | null>(null);
+  const spacePressedRef = useRef(false);
+
+  const rebuildCommittedLayers = useCallback(() => {
+    const mainCanvas = canvasRef.current;
+    if (!mainCanvas || mainCanvas.width === 0 || mainCanvas.height === 0) return;
+
+    committedDirtyRef.current = false;
+
+    const { width, height, dpr } = viewportRef.current;
+    const state = useWhiteboardStore.getState();
+    const { camera, elements, theme } = state;
+    const darkMode = theme === 'dark';
+    const hiddenIds = hiddenIdsRef.current;
+    const viewBounds = getViewportWorldBounds(width, height, camera, 48);
+
+    const visibleElements: CanvasElement[] = [];
+    let hasPen = false;
+    let hasHighlighter = false;
+    let hasObjects = false;
+    let hasFrames = false;
+
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i];
+      if (hiddenIds.has(el.id)) continue;
+      if (!boundsIntersect(el.bounds, viewBounds)) continue;
+      visibleElements.push(el);
+      if (el.type === 'stroke') hasPen = true;
+      else if (el.type === 'highlighter') hasHighlighter = true;
+      else if (el.type === 'frame') hasFrames = true;
+      else if (!isInkLayerElement(el)) hasObjects = true;
+    }
+
+    hasCommittedPenRef.current = hasPen;
+    hasCommittedHighlighterRef.current = hasHighlighter;
+    hasCommittedObjectsRef.current = hasObjects;
+    hasCommittedFramesRef.current = hasFrames;
+
+    const wPx = mainCanvas.width;
+    const hPx = mainCanvas.height;
+
+    if (hasPen) {
+      const penCanvas = ensureOffscreenCanvas(committedPenCanvasRef, wPx, hPx);
+      const penCtx = penCanvas.getContext('2d');
+      if (penCtx) {
+        penCtx.setTransform(1, 0, 0, 1, 0, 0);
+        penCtx.clearRect(0, 0, wPx, hPx);
+        penCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        penCtx.translate(camera.x, camera.y);
+        penCtx.scale(camera.zoom, camera.zoom);
+
+        for (let i = 0; i < visibleElements.length; i++) {
+          const el = visibleElements[i];
+          if (el.type === 'stroke' || el.type === 'eraser') {
+            elementRegistry.render(penCtx, el, { zoom: camera.zoom, darkMode });
+          }
+        }
+      }
+    } else {
+      clearOffscreen(committedPenCanvasRef.current);
+    }
+
+    if (hasHighlighter) {
+      const hlCanvas = ensureOffscreenCanvas(committedHighlighterCanvasRef, wPx, hPx);
+      const passCanvas = ensureOffscreenCanvas(activePassCanvasRef, wPx, hPx);
+      const hlCtx = hlCanvas.getContext('2d');
+      const passCtx = passCanvas.getContext('2d');
+
+      if (hlCtx && passCtx) {
+        hlCtx.setTransform(1, 0, 0, 1, 0, 0);
+        hlCtx.clearRect(0, 0, wPx, hPx);
+
+        for (let i = 0; i < visibleElements.length; i++) {
+          const el = visibleElements[i];
+          if (el.type === 'highlighter') {
+            const passPaths = buildHighlighterPassPaths(el);
+            for (let p = 0; p < passPaths.length; p++) {
+              passCtx.setTransform(1, 0, 0, 1, 0, 0);
+              passCtx.clearRect(0, 0, wPx, hPx);
+              passCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              passCtx.translate(camera.x, camera.y);
+              passCtx.scale(camera.zoom, camera.zoom);
+              passCtx.globalCompositeOperation = 'source-over';
+              passCtx.globalAlpha = 1;
+              passCtx.fillStyle = el.color;
+              passCtx.fill(passPaths[p], 'nonzero');
+
+              hlCtx.save();
+              hlCtx.setTransform(1, 0, 0, 1, 0, 0);
+              hlCtx.globalCompositeOperation = 'source-over';
+              hlCtx.globalAlpha = HIGHLIGHTER_PASS_ALPHA;
+              hlCtx.drawImage(passCanvas, 0, 0);
+              hlCtx.restore();
+            }
+          } else if (el.type === 'eraser') {
+            hlCtx.save();
+            hlCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            hlCtx.translate(camera.x, camera.y);
+            hlCtx.scale(camera.zoom, camera.zoom);
+            elementRegistry.render(hlCtx, el, { zoom: camera.zoom, darkMode });
+            hlCtx.restore();
+          }
+        }
+
+        clearOffscreen(passCanvas);
+      }
+    } else {
+      clearOffscreen(committedHighlighterCanvasRef.current);
+    }
+  }, []);
+
+  const renderFrame = useCallback(() => {
+    rafIdRef.current = null;
+    if (!dirtyRef.current) return;
+    dirtyRef.current = false;
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return;
+
+    const { width, height, dpr } = viewportRef.current;
+    if (width === 0 || height === 0) return;
+
+    if (
+      committedDirtyRef.current &&
+      !isHighlighterDraggingRef.current &&
+      !isAreaEraserDraggingRef.current
+    ) {
+      rebuildCommittedLayers();
+    }
+
+    const state = useWhiteboardStore.getState();
+    const {
+      camera,
+      background,
+      theme,
+      activeTool: currentTool,
+      editingElementId,
+    } = state;
+    const darkMode = theme === 'dark';
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    renderCanvasBackground(ctx, width, height, camera, background, theme);
+
+    const previewItems = previewTransformElementsRef.current;
+    const previewFrames = previewItems
+      ? previewItems.filter((e) => e.type === 'frame')
+      : [];
+
+    // Render printable A4 frames softly behind all ink & objects
+    if (hasCommittedFramesRef.current || previewFrames.length > 0) {
+      const viewBounds = getViewportWorldBounds(width, height, camera, 48);
+      const hiddenIds = hiddenIdsRef.current;
+      const elements = state.elements;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.translate(camera.x, camera.y);
+      ctx.scale(camera.zoom, camera.zoom);
+
+      for (let i = 0; i < elements.length; i++) {
+        const el = elements[i];
+        if (el.type !== 'frame' || hiddenIds.has(el.id)) continue;
+        if (!boundsIntersect(el.bounds, viewBounds)) continue;
+        elementRegistry.render(ctx, el, { zoom: camera.zoom, darkMode });
+      }
+      for (const pf of previewFrames) {
+        elementRegistry.render(ctx, pf, { zoom: camera.zoom, darkMode, isPreview: true });
+      }
+      ctx.restore();
+    }
+
+    const draft = draftElementRef.current;
+    const draftPen = draft && draft.type === 'stroke' ? (draft as StrokeElement) : null;
+    const previewPens = previewItems
+      ? previewItems.filter((e): e is StrokeElement => e.type === 'stroke')
+      : [];
+    const previewHighlighters = previewItems
+      ? previewItems.filter((e): e is HighlighterElement => e.type === 'highlighter')
+      : [];
+    const previewObjects = previewItems
+      ? previewItems.filter((e) => !isInkLayerElement(e) && e.type !== 'frame')
+      : [];
+
+    const penSource = isAreaEraserDraggingRef.current
+      ? hasCommittedPenRef.current
+        ? workingPenCanvasRef.current
+        : null
+      : hasCommittedPenRef.current
+        ? committedPenCanvasRef.current
+        : null;
+
+    let highlighterSource: HTMLCanvasElement | null = null;
+    if (isHighlighterDraggingRef.current) {
+      const comp = ensureOffscreenCanvas(
+        compositeHighlighterCanvasRef,
+        canvas.width,
+        canvas.height
+      );
+      const compCtx = comp.getContext('2d');
+      if (compCtx) {
+        compCtx.setTransform(1, 0, 0, 1, 0, 0);
+        compCtx.clearRect(0, 0, comp.width, comp.height);
+        if (workingHighlighterCanvasRef.current) {
+          compCtx.globalCompositeOperation = 'source-over';
+          compCtx.globalAlpha = 1;
+          compCtx.drawImage(workingHighlighterCanvasRef.current, 0, 0);
+        }
+        if (activePassCanvasRef.current) {
+          compCtx.globalCompositeOperation = 'source-over';
+          compCtx.globalAlpha = HIGHLIGHTER_PASS_ALPHA;
+          compCtx.drawImage(activePassCanvasRef.current, 0, 0);
+        }
+        highlighterSource = comp;
+      }
+    } else if (isAreaEraserDraggingRef.current) {
+      highlighterSource = hasCommittedHighlighterRef.current
+        ? workingHighlighterCanvasRef.current
+        : null;
+    } else {
+      highlighterSource = hasCommittedHighlighterRef.current
+        ? committedHighlighterCanvasRef.current
+        : null;
+    }
+
+    const drawPenPass = () => {
+      if (penSource) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.drawImage(penSource, 0, 0);
+        ctx.restore();
+      }
+      if (draftPen || previewPens.length > 0) {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.translate(camera.x, camera.y);
+        ctx.scale(camera.zoom, camera.zoom);
+        if (draftPen) {
+          elementRegistry.render(ctx, draftPen, {
+            zoom: camera.zoom,
+            darkMode,
+            isPreview: true,
+          });
+        }
+        for (const pEl of previewPens) {
+          elementRegistry.render(ctx, pEl, {
+            zoom: camera.zoom,
+            darkMode,
+            isPreview: true,
+          });
+        }
+        ctx.restore();
+      }
+    };
+
+    const drawHighlighterPass = () => {
+      if (highlighterSource) {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = darkMode ? 'source-over' : 'multiply';
+        ctx.globalAlpha = HIGHLIGHTER_LAYER_MAX_ALPHA;
+        ctx.drawImage(highlighterSource, 0, 0);
+        ctx.restore();
+      }
+      if (previewHighlighters.length > 0) {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.translate(camera.x, camera.y);
+        ctx.scale(camera.zoom, camera.zoom);
+        ctx.globalCompositeOperation = darkMode ? 'source-over' : 'multiply';
+        for (const hl of previewHighlighters) {
+          elementRegistry.render(ctx, hl, {
+            zoom: camera.zoom,
+            darkMode,
+            isPreview: true,
+          });
+        }
+        ctx.restore();
+      }
+    };
+
+    if (darkMode) {
+      drawHighlighterPass();
+      drawPenPass();
+    } else {
+      drawPenPass();
+      drawHighlighterPass();
+    }
+
+    // Dedicated Non-Ink Object Layer (sticky notes, text, shapes, images)
+    // Strictly isolated from `destination-out` ink erasing and background grids.
+    if (hasCommittedObjectsRef.current || previewObjects.length > 0) {
+      const viewBounds = getViewportWorldBounds(width, height, camera, 48);
+      const hiddenIds = hiddenIdsRef.current;
+      const elements = state.elements;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.translate(camera.x, camera.y);
+      ctx.scale(camera.zoom, camera.zoom);
+
+      for (let i = 0; i < elements.length; i++) {
+        const el = elements[i];
+        if (isInkLayerElement(el) || el.type === 'frame' || hiddenIds.has(el.id)) continue;
+        if (!boundsIntersect(el.bounds, viewBounds)) continue;
+        // Hide canvas text while inline textarea is open to avoid double-rendering
+        const renderEl =
+          el.id === editingElementId && (el.type === 'sticky-note' || el.type === 'text')
+            ? { ...el, text: '' }
+            : el;
+        elementRegistry.render(ctx, renderEl, { zoom: camera.zoom, darkMode });
+      }
+
+      for (const obj of previewObjects) {
+        elementRegistry.render(ctx, obj, {
+          zoom: camera.zoom,
+          darkMode,
+          isPreview: true,
+        });
+      }
+
+      ctx.restore();
+    }
+
+    // Screen-space tool cursor / selection overlay
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (
+      !spacePressedRef.current &&
+      gestureModeRef.current !== 'pan' &&
+      gestureModeRef.current !== 'pinch'
+    ) {
+      const handler = toolRegistry.get(currentTool);
+      handler?.renderOverlay?.(ctx, camera, darkMode, toolContextRef.current);
+    }
+  }, [rebuildCommittedLayers]);
+
+  const scheduleRender = useCallback(() => {
+    dirtyRef.current = true;
+    if (rafIdRef.current === null) {
+      rafIdRef.current = window.requestAnimationFrame(renderFrame);
+    }
+  }, [renderFrame]);
+
+  // ToolContext bridge passed to ToolRegistry handlers
+  const toolContextRef = useRef<ToolContext>({
+    getCamera: () => useWhiteboardStore.getState().camera,
+    setCamera: (next: CameraState) => useWhiteboardStore.getState().setCamera(next),
+    getTheme: () => useWhiteboardStore.getState().theme,
+    getElements: () => useWhiteboardStore.getState().elements,
+    getSelectedIds: () => useWhiteboardStore.getState().selectedIds,
+    setSelectedIds: (ids: string[]) => useWhiteboardStore.getState().setSelectedIds(ids),
+    setEditingElementId: (id: string | null) =>
+      useWhiteboardStore.getState().setEditingElementId(id),
+    switchToTool: (tool) => useWhiteboardStore.getState().selectTool(tool),
+    getActiveInk: () => {
+      const state = useWhiteboardStore.getState();
+      const slotId = isInkSlotId(state.activeTool) ? state.activeTool : 'pen-1';
+      return state.inkSlots[slotId];
+    },
+    getActiveShape: () => useWhiteboardStore.getState().activeShapeKind,
+    getActiveStamp: () => useWhiteboardStore.getState().activeStampId,
+    getEraserConfig: () => {
+      const state = useWhiteboardStore.getState();
+      return { mode: state.eraserMode, size: state.eraserSize };
+    },
+    getHoldToSnapEnabled: () => useWhiteboardStore.getState().holdToSnap,
+    snapScreenPointToRuler: (screenX, screenY, currentEdge) => {
+      const state = useWhiteboardStore.getState();
+      if (!state.ruler.visible) {
+        return { screenX, screenY, edge: null };
+      }
+      const vw = viewportRef.current.width || 1024;
+      const vh = viewportRef.current.height || 768;
+      const lengthPx = getRulerLengthPx(vw);
+      const cx = clamp(state.ruler.cx ?? vw / 2, 40, Math.max(40, vw - 40));
+      const cy = clamp(state.ruler.cy ?? vh / 2, 40, Math.max(40, vh - 40));
+      return projectPointOntoRulerEdge(
+        screenX,
+        screenY,
+        {
+          cx,
+          cy,
+          angleDeg: state.ruler.angleDeg,
+          lengthPx,
+          heightPx: RULER_HEIGHT_PX,
+        },
+        currentEdge
+      );
+    },
+    snapScreenPointToProtractor: (screenX, screenY, alreadySnapped) => {
+      const state = useWhiteboardStore.getState();
+      if (!state.protractor.visible) {
+        return { screenX, screenY, snapped: false, localAngleRad: 0 };
+      }
+      const vw = viewportRef.current.width || 1024;
+      const vh = viewportRef.current.height || 768;
+      const cx = clamp(state.protractor.cx ?? vw / 2, 40, Math.max(40, vw - 40));
+      const cy = clamp(state.protractor.cy ?? vh / 2, 40, Math.max(40, vh - 40));
+      return projectPointOntoProtractorArc(
+        screenX,
+        screenY,
+        {
+          cx,
+          cy,
+          radiusPx: state.protractor.radiusPx || PROTRACTOR_DEFAULT_RADIUS_PX,
+          angleDeg: state.protractor.angleDeg,
+          mode: state.protractor.mode,
+        },
+        alreadySnapped
+      );
+    },
+    commitElement: (el) => useWhiteboardStore.getState().addElement(el),
+    updateElements: (updated) => useWhiteboardStore.getState().updateElements(updated),
+    commitErase: (ids) => useWhiteboardStore.getState().eraseElements(ids),
+    setDraftElement: (el) => {
+      draftElementRef.current = el;
+    },
+    setHiddenElementIds: (ids) => {
+      hiddenIdsRef.current = ids;
+    },
+    setPreviewTransformElements: (elements) => {
+      previewTransformElementsRef.current = elements;
+    },
+    markCommittedDirty: () => {
+      committedDirtyRef.current = true;
+    },
+
+    beginHighlighterDrag: () => {
+      const mainCanvas = canvasRef.current;
+      if (!mainCanvas) return;
+      if (committedDirtyRef.current) {
+        rebuildCommittedLayers();
+      }
+      isHighlighterDraggingRef.current = true;
+      const working = ensureOffscreenCanvas(
+        workingHighlighterCanvasRef,
+        mainCanvas.width,
+        mainCanvas.height
+      );
+      clearOffscreen(working);
+      if (hasCommittedHighlighterRef.current && committedHighlighterCanvasRef.current) {
+        const wCtx = working.getContext('2d');
+        if (wCtx) {
+          wCtx.setTransform(1, 0, 0, 1, 0, 0);
+          wCtx.drawImage(committedHighlighterCanvasRef.current, 0, 0);
+        }
+      }
+      const passCanvas = ensureOffscreenCanvas(
+        activePassCanvasRef,
+        mainCanvas.width,
+        mainCanvas.height
+      );
+      clearOffscreen(passCanvas);
+    },
+
+    drawHighlighterSegment: (from: Point2D, to: Point2D | null, size: number, color: string) => {
+      const mainCanvas = canvasRef.current;
+      if (!mainCanvas) return;
+      const passCanvas = ensureOffscreenCanvas(
+        activePassCanvasRef,
+        mainCanvas.width,
+        mainCanvas.height
+      );
+      const passCtx = passCanvas.getContext('2d');
+      if (!passCtx) return;
+
+      const { dpr } = viewportRef.current;
+      const camera = useWhiteboardStore.getState().camera;
+      passCtx.save();
+      passCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      passCtx.translate(camera.x, camera.y);
+      passCtx.scale(camera.zoom, camera.zoom);
+      drawHighlighterNibSegment(passCtx, from, to, size, color);
+      passCtx.restore();
+    },
+
+    bakeHighlighterPass: () => {
+      const working = workingHighlighterCanvasRef.current;
+      const passCanvas = activePassCanvasRef.current;
+      if (!working || !passCanvas) return;
+      const wCtx = working.getContext('2d');
+      if (!wCtx) return;
+
+      wCtx.save();
+      wCtx.setTransform(1, 0, 0, 1, 0, 0);
+      wCtx.globalCompositeOperation = 'source-over';
+      wCtx.globalAlpha = HIGHLIGHTER_PASS_ALPHA;
+      wCtx.drawImage(passCanvas, 0, 0);
+      wCtx.restore();
+
+      clearOffscreen(passCanvas);
+    },
+
+    endHighlighterDrag: () => {
+      isHighlighterDraggingRef.current = false;
+      clearOffscreen(activePassCanvasRef.current);
+      clearOffscreen(workingHighlighterCanvasRef.current);
+    },
+
+    beginAreaEraserDrag: () => {
+      const mainCanvas = canvasRef.current;
+      if (!mainCanvas) return;
+      if (committedDirtyRef.current) {
+        rebuildCommittedLayers();
+      }
+      isAreaEraserDraggingRef.current = true;
+
+      if (hasCommittedPenRef.current && committedPenCanvasRef.current) {
+        const wPen = ensureOffscreenCanvas(
+          workingPenCanvasRef,
+          mainCanvas.width,
+          mainCanvas.height
+        );
+        clearOffscreen(wPen);
+        wPen.getContext('2d')?.drawImage(committedPenCanvasRef.current, 0, 0);
+      }
+
+      if (hasCommittedHighlighterRef.current && committedHighlighterCanvasRef.current) {
+        const wHl = ensureOffscreenCanvas(
+          workingHighlighterCanvasRef,
+          mainCanvas.width,
+          mainCanvas.height
+        );
+        clearOffscreen(wHl);
+        wHl.getContext('2d')?.drawImage(committedHighlighterCanvasRef.current, 0, 0);
+      }
+    },
+
+    drawAreaEraserSegment: (from: Point2D | null, to: Point2D, size: number) => {
+      const { dpr } = viewportRef.current;
+      const camera = useWhiteboardStore.getState().camera;
+
+      const eraseOnCanvas = (c: HTMLCanvasElement | null) => {
+        if (!c) return;
+        const eCtx = c.getContext('2d');
+        if (!eCtx) return;
+        eCtx.save();
+        eCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        eCtx.translate(camera.x, camera.y);
+        eCtx.scale(camera.zoom, camera.zoom);
+        drawEraserSegment(eCtx, from, to, size);
+        eCtx.restore();
+      };
+
+      if (hasCommittedPenRef.current) eraseOnCanvas(workingPenCanvasRef.current);
+      if (hasCommittedHighlighterRef.current) eraseOnCanvas(workingHighlighterCanvasRef.current);
+    },
+
+    endAreaEraserDrag: () => {
+      isAreaEraserDraggingRef.current = false;
+      clearOffscreen(workingPenCanvasRef.current);
+      clearOffscreen(workingHighlighterCanvasRef.current);
+    },
+
+    requestRender: scheduleRender,
+    getViewportSize: () => ({
+      width: viewportRef.current.width,
+      height: viewportRef.current.height,
+    }),
+    onAiRegionCaptured: (worldBounds) => {
+      void useWhiteboardStore.getState().captureAiRegion(worldBounds);
+    },
+  });
+
+  // Subscribe to store mutations & async image hydration
+  useEffect(() => {
+    const refreshReady = () => {
+      committedDirtyRef.current = true;
+      scheduleRender();
+    };
+    registerImageReadyCallback(refreshReady);
+    registerFormulaReadyCallback(refreshReady);
+    const unsub = useWhiteboardStore.subscribe((state, prevState) => {
+      if (
+        state.elements !== prevState.elements ||
+        state.camera !== prevState.camera ||
+        state.theme !== prevState.theme ||
+        state.editingElementId !== prevState.editingElementId
+      ) {
+        committedDirtyRef.current = true;
+      }
+      scheduleRender();
+    });
+    scheduleRender();
+    return () => {
+      unsub();
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, [scheduleRender]);
+
+  // Keep high-DPI canvas sized accurately with ResizeObserver
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const updateSize = () => {
+      const rect = container.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const width = Math.max(1, Math.floor(rect.width));
+      const height = Math.max(1, Math.floor(rect.height));
+
+      viewportRef.current = { width, height, dpr };
+      setViewportSize((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height }
+      );
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      committedDirtyRef.current = true;
+      scheduleRender();
+    };
+
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(container);
+    window.addEventListener('resize', updateSize);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, [scheduleRender]);
+
+  // Keyboard shortcuts (Space to pan, Undo/Redo, Duplicate, Delete, Tool hotkeys)
+  useEffect(() => {
+    const isEditingText = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target.isContentEditable
+      );
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditingText(e.target)) return;
+
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        spacePressedRef.current = true;
+        setSpacePressed(true);
+        scheduleRender();
+        return;
+      }
+
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          useWhiteboardStore.getState().redo();
+        } else {
+          useWhiteboardStore.getState().undo();
+        }
+        return;
+      }
+      if (mod && key === 'y') {
+        e.preventDefault();
+        useWhiteboardStore.getState().redo();
+        return;
+      }
+      if (mod && key === 'd') {
+        e.preventDefault();
+        useWhiteboardStore.getState().duplicateSelected();
+        return;
+      }
+      if (mod && key === '0') {
+        e.preventDefault();
+        const { width, height } = viewportRef.current;
+        useWhiteboardStore.getState().resetZoom(width, height);
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const store = useWhiteboardStore.getState();
+        if (store.selectedIds.length > 0) {
+          e.preventDefault();
+          store.deleteSelected();
+        }
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        const store = useWhiteboardStore.getState();
+        if (store.zenMode) {
+          e.preventDefault();
+          store.setZenMode(false);
+          return;
+        }
+      }
+
+      if (!mod && !e.altKey) {
+        const store = useWhiteboardStore.getState();
+        if (key === 'v') store.selectTool('select');
+        else if (key === '1') store.selectTool('pen-1');
+        else if (key === '2') store.selectTool('pen-2');
+        else if (key === '3') store.selectTool('pen-3');
+        else if (key === '4') store.selectTool('highlighter');
+        else if (key === 'e') store.selectTool('eraser');
+        else if (key === 'n') store.selectTool('sticky-note');
+        else if (key === 't') store.selectTool('text');
+        else if (key === 'h') store.selectTool('pan');
+        else if (key === 'f') {
+          e.preventDefault();
+          const { width, height } = viewportRef.current;
+          store.fitToContent(width, height);
+        } else if (e.key === '\\') {
+          e.preventDefault();
+          store.toggleZenMode();
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        spacePressedRef.current = false;
+        setSpacePressed(false);
+        scheduleRender();
+      }
+    };
+
+    const onWindowBlur = () => {
+      spacePressedRef.current = false;
+      setSpacePressed(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [scheduleRender]);
+
+  // Non-passive wheel listener for smooth zoom toward cursor
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+
+      let deltaY = e.deltaY;
+      if (e.deltaMode === 1) deltaY *= 16;
+      else if (e.deltaMode === 2) deltaY *= 100;
+
+      const factor = Math.exp(-clamp(deltaY, -240, 240) * 0.0018);
+      const state = useWhiteboardStore.getState();
+      state.zoomAtScreenPoint(state.camera.zoom * factor, sx, sy);
+    };
+
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Clipboard image paste (Ctrl/Cmd+V)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          active.isContentEditable)
+      ) {
+        return;
+      }
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            void useWhiteboardStore.getState().insertImageFile(blob);
+            break;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
+
+  const toToolInput = (
+    clientX: number,
+    clientY: number,
+    pressure: number,
+    pointerType: string,
+    shiftKey = false
+  ): ToolInputPoint => {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    const screenX = clientX - rect.left;
+    const screenY = clientY - rect.top;
+    const camera = useWhiteboardStore.getState().camera;
+    const [worldX, worldY] = screenToWorld(screenX, screenY, camera);
+    return {
+      screenX,
+      screenY,
+      worldX,
+      worldY,
+      pressure: pressure || 0.5,
+      pointerType,
+      shiftKey,
+    };
+  };
+
+  const getPinchMetrics = () => {
+    const pts = Array.from(activePointersRef.current.values());
+    if (pts.length < 2) return null;
+    const [a, b] = pts;
+    return {
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+      dist: Math.hypot(b.x - a.x, b.y - a.y),
+    };
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    useWhiteboardStore.getState().closePopover();
+
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    activePointersRef.current.set(e.pointerId, {
+      x: sx,
+      y: sy,
+      pointerType: e.pointerType,
+    });
+
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Some synthetic events may not support capture
+    }
+
+    if (e.pointerType === 'pen') {
+      lastPenActiveAtRef.current = Date.now();
+    }
+
+    // Two or more simultaneous touches -> two-finger pan & pinch-to-zoom (always allowed)
+    if (activePointersRef.current.size >= 2) {
+      if (gestureModeRef.current === 'tool') {
+        const currentToolId = useWhiteboardStore.getState().activeTool;
+        toolRegistry.get(currentToolId)?.onPointerCancel(toolContextRef.current);
+        activeToolPointerIdRef.current = null;
+      }
+      gestureModeRef.current = 'pinch';
+      pinchPrevRef.current = getPinchMetrics();
+      setIsPanDragging(false);
+      scheduleRender();
+      return;
+    }
+
+    // Pen-Only palm rejection: single-finger touch always pans instead of drawing accidental ink
+    if (e.pointerType === 'touch' && useWhiteboardStore.getState().stylusOnly) {
+      gestureModeRef.current = 'pan';
+      panLastRef.current = { x: sx, y: sy };
+      setIsPanDragging(true);
+      return;
+    }
+
+    // Stylus palm rejection: ignore single-finger touch ink within 500ms of stylus activity
+    if (
+      e.pointerType === 'touch' &&
+      Date.now() - lastPenActiveAtRef.current < PALM_REJECTION_COOLDOWN_MS
+    ) {
+      return;
+    }
+
+    const isMiddleMouse = e.button === 1;
+    const isSpacePan = spacePressedRef.current && e.button === 0;
+    if (isMiddleMouse || isSpacePan) {
+      e.preventDefault();
+      gestureModeRef.current = 'pan';
+      panLastRef.current = { x: sx, y: sy };
+      setIsPanDragging(true);
+      return;
+    }
+
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      return;
+    }
+
+    const currentToolId = useWhiteboardStore.getState().activeTool;
+    const handler = toolRegistry.get(currentToolId);
+    if (!handler) return;
+
+    gestureModeRef.current = 'tool';
+    activeToolPointerIdRef.current = e.pointerId;
+    if (currentToolId === 'pan') {
+      setIsPanDragging(true);
+    }
+
+    const pt = toToolInput(e.clientX, e.clientY, e.pressure, e.pointerType, e.shiftKey);
+    handler.onPointerDown(pt, toolContextRef.current);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    if (e.pointerType === 'pen') {
+      lastPenActiveAtRef.current = Date.now();
+    }
+
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, {
+        x: sx,
+        y: sy,
+        pointerType: e.pointerType,
+      });
+    }
+
+    const mode = gestureModeRef.current;
+
+    if (mode === 'pinch') {
+      const next = getPinchMetrics();
+      const prev = pinchPrevRef.current;
+      if (next && prev) {
+        const cam = useWhiteboardStore.getState().camera;
+        const scale = prev.dist > 6 && next.dist > 6 ? next.dist / prev.dist : 1;
+        const nextZoom = clamp(cam.zoom * scale, MIN_ZOOM, MAX_ZOOM);
+
+        const worldX = (prev.midX - cam.x) / cam.zoom;
+        const worldY = (prev.midY - cam.y) / cam.zoom;
+        useWhiteboardStore.getState().setCamera({
+          x: next.midX - worldX * nextZoom,
+          y: next.midY - worldY * nextZoom,
+          zoom: nextZoom,
+        });
+        pinchPrevRef.current = next;
+      }
+      return;
+    }
+
+    if (mode === 'pan') {
+      const dx = sx - panLastRef.current.x;
+      const dy = sy - panLastRef.current.y;
+      panLastRef.current = { x: sx, y: sy };
+      const cam = useWhiteboardStore.getState().camera;
+      useWhiteboardStore.getState().setCamera({
+        ...cam,
+        x: cam.x + dx,
+        y: cam.y + dy,
+      });
+      return;
+    }
+
+    if (mode === 'wait-release') return;
+
+    const currentToolId = useWhiteboardStore.getState().activeTool;
+    const handler = toolRegistry.get(currentToolId);
+    if (!handler) return;
+
+    if (mode === 'tool') {
+      if (activeToolPointerIdRef.current !== e.pointerId) return;
+      const coalesced = e.nativeEvent.getCoalescedEvents?.();
+      const events = coalesced && coalesced.length > 0 ? coalesced : [e.nativeEvent];
+      const mapped = events.map((ev) =>
+        toToolInput(ev.clientX, ev.clientY, ev.pressure, ev.pointerType, e.shiftKey)
+      );
+      handler.onPointerMove(mapped, toolContextRef.current);
+      return;
+    }
+
+    if (e.pointerType !== 'touch') {
+      handler.onPointerMove(
+        [toToolInput(e.clientX, e.clientY, e.pressure, e.pointerType)],
+        toolContextRef.current
+      );
+    }
+  };
+
+  const finishPointer = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
+    if (e.pointerType === 'pen') {
+      lastPenActiveAtRef.current = Date.now();
+    }
+    const canvas = canvasRef.current;
+    activePointersRef.current.delete(e.pointerId);
+
+    if (canvas) {
+      try {
+        if (canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    const mode = gestureModeRef.current;
+
+    if (mode === 'pinch') {
+      pinchPrevRef.current = null;
+      gestureModeRef.current = activePointersRef.current.size > 0 ? 'wait-release' : 'idle';
+      return;
+    }
+
+    if (mode === 'wait-release') {
+      if (activePointersRef.current.size === 0) {
+        gestureModeRef.current = 'idle';
+      }
+      return;
+    }
+
+    if (mode === 'pan') {
+      if (activePointersRef.current.size === 0) {
+        gestureModeRef.current = 'idle';
+        setIsPanDragging(false);
+      }
+      return;
+    }
+
+    if (mode === 'tool' && activeToolPointerIdRef.current === e.pointerId) {
+      const currentToolId = useWhiteboardStore.getState().activeTool;
+      const handler = toolRegistry.get(currentToolId);
+      if (handler) {
+        if (cancelled) {
+          handler.onPointerCancel(toolContextRef.current);
+        } else {
+          handler.onPointerUp(
+            toToolInput(e.clientX, e.clientY, e.pressure, e.pointerType, e.shiftKey),
+            toolContextRef.current
+          );
+        }
+      }
+      activeToolPointerIdRef.current = null;
+      gestureModeRef.current = 'idle';
+      setIsPanDragging(false);
+    }
+  };
+
+  const handlePointerLeave = () => {
+    const currentToolId = useWhiteboardStore.getState().activeTool;
+    toolRegistry.get(currentToolId)?.clearCursor?.();
+    scheduleRender();
+  };
+
+  let cursorClass = 'cursor-none';
+  if (isPanDragging) {
+    cursorClass = 'cursor-grabbing';
+  } else if (spacePressed || activeTool === 'pan') {
+    cursorClass = 'cursor-grab';
+  } else if (activeTool === 'select') {
+    cursorClass = 'cursor-default';
+  } else if (
+    activeTool === 'sticky-note' ||
+    activeTool === 'shape' ||
+    activeTool === 'stamp' ||
+    activeTool === 'ai-snip'
+  ) {
+    cursorClass = 'cursor-crosshair';
+  } else if (activeTool === 'text') {
+    cursorClass = 'cursor-text';
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      dir="ltr"
+      className="relative h-full w-full overflow-hidden"
+      onDragOver={(e) => {
+        if (
+          e.dataTransfer?.types.includes('Files') ||
+          e.dataTransfer?.types.includes(PDF_PAGE_DRAG_MIME)
+        ) {
+          e.preventDefault();
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        const camera = useWhiteboardStore.getState().camera;
+        const dropWorld = screenToWorld(e.clientX - rect.left, e.clientY - rect.top, camera);
+
+        const pdfPageRaw = e.dataTransfer?.getData(PDF_PAGE_DRAG_MIME);
+        if (pdfPageRaw) {
+          const pageNum = Number(pdfPageRaw);
+          if (Number.isInteger(pageNum) && pageNum >= 1) {
+            void useWhiteboardStore.getState().insertPdfPage(pageNum, dropWorld);
+            return;
+          }
+        }
+
+        const files = e.dataTransfer?.files;
+        if (!files || files.length === 0) return;
+        for (const file of files) {
+          if (file.type.startsWith('image/')) {
+            void useWhiteboardStore.getState().insertImageFile(file, dropWorld);
+            break;
+          }
+        }
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        aria-label={t.aria.canvas}
+        style={{ touchAction: 'none' }}
+        className={`block h-full w-full touch-none select-none ${cursorClass}`}
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(e) => finishPointer(e, false)}
+        onPointerCancel={(e) => finishPointer(e, true)}
+        onPointerLeave={handlePointerLeave}
+      />
+      <RulerOverlay viewportWidth={viewportSize.width} viewportHeight={viewportSize.height} />
+      <ProtractorOverlay viewportWidth={viewportSize.width} viewportHeight={viewportSize.height} />
+      <CalculatorCard viewportWidth={viewportSize.width} viewportHeight={viewportSize.height} />
+      <PdfSidebar />
+      <FormulasPanel />
+      <PomodoroPill />
+      <AiAssistantDrawer />
+    </div>
+  );
+}

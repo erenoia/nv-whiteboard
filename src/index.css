@@ -1,0 +1,172 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, 'Helvetica Neue', sans-serif;
+  }
+}
+
+/* Custom sleek range slider for stroke size & opacity */
+input[type='range'].nvn-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  outline: none;
+  cursor: pointer;
+}
+
+input[type='range'].nvn-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid #2563eb;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+input[type='range'].nvn-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type='range'].nvn-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid #2563eb;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+/* Subtle checkerboard for opacity preview */
+.nvn-checkerboard {
+  background-image:
+    linear-gradient(45deg, rgba(128, 128, 128, 0.18) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(128, 128, 128, 0.18) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.18) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.18) 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+}
+
+/* Keep KaTeX equations LTR even inside Arabic RTL paragraphs */
+.katex,
+.katex-display {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.nvn-ai-markdown .katex {
+  padding-inline: 0.12em;
+}
+
+.katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+  margin: 0.25rem 0;
+  padding: 0.2rem 0;
+}
+
+.nvn-ai-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.nvn-ai-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.nvn-ai-markdown p {
+  margin: 0.35rem 0;
+}
+
+.nvn-ai-markdown h1,
+.nvn-ai-markdown h2,
+.nvn-ai-markdown h3,
+.nvn-ai-markdown h4 {
+  font-weight: 600;
+  margin: 0.55rem 0 0.25rem;
+  line-height: 1.3;
+}
+
+.nvn-ai-markdown h1 { font-size: 0.95rem; }
+.nvn-ai-markdown h2 { font-size: 0.875rem; }
+.nvn-ai-markdown h3,
+.nvn-ai-markdown h4 { font-size: 0.8125rem; }
+
+.nvn-ai-markdown ul,
+.nvn-ai-markdown ol {
+  margin: 0.35rem 0;
+  padding-inline-start: 1.25rem;
+}
+
+.nvn-ai-markdown ul { list-style-type: disc; }
+.nvn-ai-markdown ol { list-style-type: decimal; }
+
+.nvn-ai-markdown li {
+  margin: 0.15rem 0;
+}
+
+.nvn-ai-markdown hr {
+  margin: 0.55rem 0;
+  border: 0;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.nvn-ai-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.45rem 0;
+  font-size: 0.72rem;
+  display: block;
+  overflow-x: auto;
+}
+
+.nvn-ai-markdown th,
+.nvn-ai-markdown td {
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  padding: 0.25rem 0.45rem;
+}
+
+.nvn-ai-markdown th {
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.nvn-ai-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  padding: 0.08rem 0.28rem;
+  border-radius: 0.25rem;
+  background: rgba(128, 128, 128, 0.15);
+}
+
+.nvn-ai-markdown pre {
+  overflow-x: auto;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.5rem;
+  background: rgba(128, 128, 128, 0.14);
+  margin: 0.4rem 0;
+}
+
+.nvn-ai-markdown pre code {
+  background: transparent;
+  padding: 0;
+}

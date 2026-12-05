@@ -290,6 +290,48 @@ export function AiAssistantDrawer() {
     };
   }, []);
 
+  const quickActions = useMemo(
+    () =>
+      locale === 'ar'
+        ? [
+            {
+              label: t.ai.quickActions.explainBoard,
+              prompt: 'اقرأ ما على السبورة الآن واشرح الفكرة والموضوع خطوة بخطوة بشكل منظم.',
+            },
+            {
+              label: t.ai.quickActions.solveStep,
+              prompt: 'حل المسألة الموجودة على السبورة خطوة بخطوة مع توضيح القوانين والنتيجة النهائية.',
+            },
+            {
+              label: t.ai.quickActions.checkWork,
+              prompt: 'راجع الحل أو الخطوات المكتوبة على السبورة وصحح أي خطأ إن وجد.',
+            },
+            {
+              label: t.ai.quickActions.quizMe,
+              prompt: 'اعطني سؤال تدريب سريع مع خيارات أو خطوات بناءً على موضوع السبورة الحالية.',
+            },
+          ]
+        : [
+            {
+              label: t.ai.quickActions.explainBoard,
+              prompt: 'Read everything on the board and explain the topic and scope clearly in structured sections.',
+            },
+            {
+              label: t.ai.quickActions.solveStep,
+              prompt: 'Solve the problem shown on the board step-by-step and highlight the final answer.',
+            },
+            {
+              label: t.ai.quickActions.checkWork,
+              prompt: 'Review my work on the board, verify each step, and point out any mistakes if present.',
+            },
+            {
+              label: t.ai.quickActions.quizMe,
+              prompt: 'Create a quick practice question based on the current board topic to test my understanding.',
+            },
+          ],
+    [locale, t.ai.quickActions]
+  );
+
   if (!aiPanelOpen) return null;
 
   const messages = messagesBySubject[aiSubject];
@@ -745,48 +787,6 @@ export function AiAssistantDrawer() {
 
   const hasVisibleStreamingContent =
     streamingId !== null && messages.some((m) => m.id === streamingId && m.text.length > 0);
-
-  const quickActions = useMemo(
-    () =>
-      locale === 'ar'
-        ? [
-            {
-              label: t.ai.quickActions.explainBoard,
-              prompt: 'اقرأ ما على السبورة الآن واشرح الفكرة والموضوع خطوة بخطوة بشكل منظم.',
-            },
-            {
-              label: t.ai.quickActions.solveStep,
-              prompt: 'حل المسألة الموجودة على السبورة خطوة بخطوة مع توضيح القوانين والنتيجة النهائية.',
-            },
-            {
-              label: t.ai.quickActions.checkWork,
-              prompt: 'راجع الحل أو الخطوات المكتوبة على السبورة وصحح أي خطأ إن وجد.',
-            },
-            {
-              label: t.ai.quickActions.quizMe,
-              prompt: 'اعطني سؤال تدريب سريع مع خيارات أو خطوات بناءً على موضوع السبورة الحالية.',
-            },
-          ]
-        : [
-            {
-              label: t.ai.quickActions.explainBoard,
-              prompt: 'Read everything on the board and explain the topic and scope clearly in structured sections.',
-            },
-            {
-              label: t.ai.quickActions.solveStep,
-              prompt: 'Solve the problem shown on the board step-by-step and highlight the final answer.',
-            },
-            {
-              label: t.ai.quickActions.checkWork,
-              prompt: 'Review my work on the board, verify each step, and point out any mistakes if present.',
-            },
-            {
-              label: t.ai.quickActions.quizMe,
-              prompt: 'Create a quick practice question based on the current board topic to test my understanding.',
-            },
-          ],
-    [locale, t.ai.quickActions]
-  );
 
   return (
     <aside

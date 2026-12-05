@@ -1,7 +1,14 @@
-import { clamp, quantizeCoord, resolveThemeColor } from '../math';
+import { clamp, quantizeCoord, resolveThemeColor, screenToWorld } from '../math';
 import type { ElementHandler, RenderContext } from '../registry';
 import { layoutWrappedText, renderWrappedText } from '../textLayout';
-import type { Bounds, Point2D, TextElement, TransformSpec } from '../types';
+import type {
+  Bounds,
+  CameraState,
+  CanvasElement,
+  Point2D,
+  TextElement,
+  TransformSpec,
+} from '../types';
 
 export const TEXT_SIZE_PRESETS = {
   s: 18,
@@ -20,6 +27,57 @@ export const TEXT_COLOR_OPTIONS = [
 ] as const;
 
 export const DEFAULT_TEXT_WIDTH = 260;
+export const DEFAULT_INSERT_FONT_SIZE = 24;
+
+/**
+ * Picks an insertion font size matching text already written on the board
+ * (preferring text currently visible in the viewport), or falls back to
+ * `DEFAULT_INSERT_FONT_SIZE` (24px) when the board has no text/formulas.
+ */
+export function resolveBoardInsertFontSize(
+  elements: readonly CanvasElement[],
+  camera: CameraState,
+  viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024,
+  viewportH = typeof window !== 'undefined' ? window.innerHeight : 768
+): number {
+  const candidates: Array<{ fontSize: number; bounds: Bounds }> = [];
+
+  for (const el of elements) {
+    if (el.type === 'text' && el.text.trim().length > 0) {
+      candidates.push({ fontSize: el.fontSize, bounds: el.bounds });
+    }
+  }
+
+  if (candidates.length === 0) {
+    for (const el of elements) {
+      if (el.type === 'formula') {
+        candidates.push({
+          fontSize: DEFAULT_INSERT_FONT_SIZE * (el.scale || 1),
+          bounds: el.bounds,
+        });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    return DEFAULT_INSERT_FONT_SIZE;
+  }
+
+  const [vx0, vy0] = screenToWorld(0, 0, camera);
+  const [vx1, vy1] = screenToWorld(viewportW, viewportH, camera);
+  const inView = candidates.filter(
+    ({ bounds }) =>
+      bounds[2] >= vx0 && bounds[0] <= vx1 && bounds[3] >= vy0 && bounds[1] <= vy1
+  );
+
+  const pool = inView.length > 0 ? inView : candidates;
+  const sorted = pool.map((c) => c.fontSize).sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const rawSize =
+    sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+
+  return clamp(Math.round(rawSize * 2) / 2, 10, 120);
+}
 
 export function computeTextBounds(
   x: number,

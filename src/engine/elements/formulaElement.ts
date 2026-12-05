@@ -109,7 +109,7 @@ function renderKatexDomToCanvas(
   const offsetX = (renderW - rootRect.width) / 2 - rootRect.left;
   const offsetY = (renderH - rootRect.height) / 2 - rootRect.top;
 
-  const hiDpiScale = 2.5;
+  const hiDpiScale = 3;
   const off = document.createElement('canvas');
   off.width = Math.max(1, Math.round(renderW * hiDpiScale));
   off.height = Math.max(1, Math.round(renderH * hiDpiScale));

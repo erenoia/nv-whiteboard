@@ -60,7 +60,9 @@ export {
 } from './elements/stickyNoteElement';
 export {
   computeTextBounds,
+  DEFAULT_INSERT_FONT_SIZE,
   DEFAULT_TEXT_WIDTH,
+  resolveBoardInsertFontSize,
   TEXT_COLOR_OPTIONS,
   TEXT_SIZE_PRESETS,
 } from './elements/textElement';

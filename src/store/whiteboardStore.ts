@@ -20,6 +20,7 @@ import {
   PROTRACTOR_DEFAULT_RADIUS_PX,
   quantizeCoord,
   renderBoardThumbnailWebP,
+  resolveBoardInsertFontSize,
   screenToWorld,
   type Bounds,
   type CameraState,
@@ -1274,10 +1275,14 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
       const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
       const [cx, cy] = screenToWorld(vw / 2, vh / 2, camera);
       const measured = measureFormulaBox(trimmed);
+      const targetFontSize = resolveBoardInsertFontSize(elements, camera, vw, vh);
+      const scale = clamp(Math.round((targetFontSize / 24) * 100) / 100, 0.5, 4);
+      const width = quantizeCoord(measured.width * scale);
+      const height = quantizeCoord(measured.height * scale);
       const [x, y] = staggerInsertPosition(
         elements,
-        quantizeCoord(cx - measured.width / 2),
-        quantizeCoord(cy - measured.height / 2)
+        quantizeCoord(cx - width / 2),
+        quantizeCoord(cy - height / 2)
       );
       const color = theme === 'dark' ? '#F4F4F5' : '#111827';
       const el: FormulaElement = {
@@ -1286,11 +1291,11 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
         latex: trimmed,
         x,
         y,
-        width: measured.width,
-        height: measured.height,
-        scale: 1,
+        width,
+        height,
+        scale,
         color,
-        bounds: computeFormulaBounds(x, y, measured.width, measured.height),
+        bounds: computeFormulaBounds(x, y, width, height),
       };
       get().addElement(el);
       set({ activeTool: 'select', selectedIds: [el.id], openPopover: null });
@@ -1388,12 +1393,17 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
       const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
       const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
       const [cx, cy] = screenToWorld(vw / 2, vh / 2, camera);
-      const width = DEFAULT_TEXT_WIDTH;
-      const fontSize = 24;
+      const fontSize = resolveBoardInsertFontSize(elements, camera, vw, vh);
+      const width = quantizeCoord(
+        fontSize === 24
+          ? DEFAULT_TEXT_WIDTH
+          : clamp(DEFAULT_TEXT_WIDTH * (fontSize / 24), 180, 680)
+      );
+      const preliminary = computeTextBounds(0, 0, width, formatted, fontSize);
       const [x, y] = staggerInsertPosition(
         elements,
         quantizeCoord(cx - width / 2),
-        quantizeCoord(cy - 18)
+        quantizeCoord(cy - preliminary.height / 2)
       );
       const measured = computeTextBounds(x, y, width, formatted, fontSize);
       const color = theme === 'dark' ? '#F4F4F5' : '#111827';

@@ -542,6 +542,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       ? body.mimeType
       : 'image/webp';
   const subject = normalizeSubject(body.subject);
+  const rawBoardContext =
+    typeof body.boardContext === 'string' ? body.boardContext.trim().slice(0, 2000) : '';
   const acceptHeader = readHeader(req, 'accept');
   const wantStream = body.stream === true || acceptHeader.includes('text/event-stream');
 
@@ -553,8 +555,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const base64Data = rawImage.includes(',') ? rawImage.split(',')[1] ?? '' : rawImage;
   const hasImage = Boolean(base64Data);
 
+  const systemInstruction = rawBoardContext
+    ? `${buildSubjectSystemInstruction(subject)}\n\n` +
+      `CURRENT WHITEBOARD CONTEXT (written on the user's active board — use this to understand the topic, notation, and scope of explanation, and tailor your answer directly to it):\n` +
+      `${rawBoardContext}`
+    : buildSubjectSystemInstruction(subject);
+
   const messages: ChatMessagePayload[] = [
-    { role: 'system', content: buildSubjectSystemInstruction(subject) },
+    { role: 'system', content: systemInstruction },
   ];
 
   if (Array.isArray(body.history)) {

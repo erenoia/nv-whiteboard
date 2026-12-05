@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   Clock,
   Copy,
@@ -33,6 +34,7 @@ import {
   type AiChatSession,
 } from '../storage/aiHistoryDb';
 import { useWhiteboardStore, type AiSubject } from '../store/whiteboardStore';
+import { extractBoardContext } from '../utils/boardContext';
 import { normalizeLatexDelimiters, processSuperscriptInputChange } from '../utils/mathFormat';
 
 interface HastNode {
@@ -201,7 +203,7 @@ function extractOpenAiChunkText(raw: unknown): string {
 }
 
 export function AiAssistantDrawer() {
-  const { t } = useTranslation();
+  const { t, format } = useTranslation();
   const aiPanelOpen = useWhiteboardStore((s) => s.aiPanelOpen);
   const setAiPanelOpen = useWhiteboardStore((s) => s.setAiPanelOpen);
   const aiSnippedImage = useWhiteboardStore((s) => s.aiSnippedImage);
@@ -212,9 +214,17 @@ export function AiAssistantDrawer() {
   const aiConfig = useWhiteboardStore((s) => s.aiConfig);
   const aiSubject = useWhiteboardStore((s) => s.aiSubject);
   const setAiSubject = useWhiteboardStore((s) => s.setAiSubject);
+  const elements = useWhiteboardStore((s) => s.elements);
+  const activeBoardTitle = useWhiteboardStore((s) => s.activeBoardTitle);
   const insertCalculatorText = useWhiteboardStore((s) => s.insertCalculatorText);
   const insertFormulaToBoard = useWhiteboardStore((s) => s.insertFormulaToBoard);
   const theme = useWhiteboardStore((s) => s.theme);
+
+  const [readBoardContext, setReadBoardContext] = useState(true);
+  const boardSummary = useMemo(
+    () => extractBoardContext(elements, activeBoardTitle),
+    [elements, activeBoardTitle]
+  );
 
   const [messagesBySubject, setMessagesBySubject] = useState<Record<AiSubject, ChatMessage[]>>({
     general: [],
@@ -461,13 +471,19 @@ export function AiAssistantDrawer() {
             ]
           : trimmed;
 
+        const boardCtxText =
+          readBoardContext && boardSummary.text ? boardSummary.text : '';
+        const localSystemPrompt = boardCtxText
+          ? `${buildLocalSubjectInstruction(targetSubject)}\n\nCURRENT WHITEBOARD CONTEXT:\n${boardCtxText}`
+          : buildLocalSubjectInstruction(targetSubject);
+
         const res = await fetch(`${localBase}/chat/completions`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model: localModel,
             messages: [
-              { role: 'system', content: buildLocalSubjectInstruction(targetSubject) },
+              { role: 'system', content: localSystemPrompt },
               ...historyMessages,
               { role: 'user', content: userContent },
             ],
@@ -574,6 +590,9 @@ export function AiAssistantDrawer() {
             prompt: trimmed,
             subject: targetSubject,
             stream: true,
+            ...(readBoardContext && boardSummary.text
+              ? { boardContext: boardSummary.text }
+              : {}),
             ...(attachedBase64
               ? { imageBase64: attachedBase64, mimeType: 'image/webp' }
               : {}),
@@ -719,11 +738,10 @@ export function AiAssistantDrawer() {
   return (
     <aside
       style={{
-        top: 'max(4rem, calc(env(safe-area-inset-top) + 3.25rem))',
-        insetInlineEnd: 'max(0.75rem, env(safe-area-inset-right))',
+        top: 'max(3.5rem, calc(env(safe-area-inset-top) + 3rem))',
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`pointer-events-auto fixed bottom-[max(8.25rem,calc(env(safe-area-inset-bottom)+7.25rem))] z-30 flex w-[340px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:bottom-[max(7.25rem,calc(env(safe-area-inset-bottom)+6.25rem))] sm:w-[400px] ${
+      className={`pointer-events-auto fixed inset-e-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.75rem)] z-30 flex w-[350px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:inset-e-[calc(max(0.75rem,env(safe-area-inset-right))+3.5rem)] sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3rem)] sm:w-[420px] ${
         darkMode
           ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
           : 'border-zinc-200/90 bg-white/95 text-zinc-800'
@@ -802,33 +820,61 @@ export function AiAssistantDrawer() {
         </div>
       </div>
 
-      {/* Subject Mode Selector */}
+      {/* Subject Mode Selector & Board Context Indicator */}
       {!showHistory && (
         <div
-          className={`grid grid-cols-4 gap-1 border-b px-3 py-1.5 ${
+          className={`border-b px-3 py-1.5 ${
             darkMode ? 'border-zinc-800/80 bg-zinc-900/50' : 'border-zinc-200/60 bg-zinc-50/70'
           }`}
         >
-          {subjectOptions.map((opt) => {
-            const active = aiSubject === opt.id;
-            return (
+          <div className="grid grid-cols-4 gap-1">
+            {subjectOptions.map((opt) => {
+              const active = aiSubject === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAiSubject(opt.id)}
+                  aria-pressed={active}
+                  className={`min-w-0 truncate rounded-full px-1.5 py-1 text-center text-[10.5px] font-medium transition-colors ${
+                    active
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : darkMode
+                        ? 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                        : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {boardSummary.readableCount > 0 && (
+            <div className="mt-1.5 flex items-center justify-between gap-2">
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => setAiSubject(opt.id)}
-                aria-pressed={active}
-                className={`min-w-0 truncate rounded-full px-1.5 py-1 text-center text-[10.5px] font-medium transition-colors ${
-                  active
-                    ? 'bg-blue-600 text-white shadow-xs'
+                onClick={() => setReadBoardContext((prev) => !prev)}
+                aria-pressed={readBoardContext}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                  readBoardContext
+                    ? darkMode
+                      ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                      : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                     : darkMode
-                      ? 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-                      : 'text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900'
+                      ? 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      : 'bg-zinc-200/70 text-zinc-500 hover:text-zinc-800'
                 }`}
               >
-                {opt.label}
+                <BookOpen className="h-3 w-3 shrink-0" />
+                <span>
+                  {readBoardContext
+                    ? format(t.ai.readingBoard, { count: boardSummary.readableCount })
+                    : t.ai.readingBoardOff}
+                </span>
               </button>
-            );
-          })}
+            </div>
+          )}
         </div>
       )}
 

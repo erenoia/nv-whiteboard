@@ -55,6 +55,8 @@ export const ar = {
     deleteSession: 'حذف المحادثة',
     clearHistory: 'مسح كل السجل',
     savedLocallyHint: 'محفوظ محلياً على جهازك',
+    readingBoard: 'قراءة اللوحة ({count})',
+    readingBoardOff: 'قراءة اللوحة متوقفة',
     snipArea: 'اسأل عن منطقة في اللوحة',
     snipActiveHint: 'اسحب مستطيلاً فوق الجزء المطلوب...',
     placeholder: 'اكتب سؤالك أو حدد منطقة من اللوحة...',

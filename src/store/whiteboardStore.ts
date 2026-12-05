@@ -1192,7 +1192,12 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
         if (activeTool === 'eraser') {
           set({ openPopover: openPopover === 'eraser' ? null : 'eraser' });
         } else {
-          set({ activeTool: 'eraser', openPopover: 'eraser' });
+          set({
+            activeTool: 'eraser',
+            openPopover: null,
+            selectedIds: [],
+            editingElementId: null,
+          });
         }
         return;
       }

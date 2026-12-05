@@ -55,6 +55,8 @@ export const en = {
     deleteSession: 'Delete conversation',
     clearHistory: 'Clear all history',
     savedLocallyHint: 'Saved locally on this device',
+    readingBoard: 'Reading board ({count})',
+    readingBoardOff: 'Board context off',
     snipArea: 'Ask about area on board',
     snipActiveHint: 'Drag a rectangle over the board...',
     placeholder: 'Ask a question or snip the board...',

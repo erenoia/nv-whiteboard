@@ -33,7 +33,7 @@ import {
   type AiChatSession,
 } from '../storage/aiHistoryDb';
 import { useWhiteboardStore, type AiSubject } from '../store/whiteboardStore';
-import { normalizeLatexDelimiters } from '../utils/mathFormat';
+import { normalizeLatexDelimiters, processSuperscriptInputChange } from '../utils/mathFormat';
 
 interface HastNode {
   type: string;
@@ -93,7 +93,7 @@ function buildLocalSubjectInstruction(subject: AiSubject): string {
   const latexRule =
     'Always respond in the same language as the user (e.g. Arabic, English, French, Spanish, German, Chinese, Portuguese, Turkish). ' +
     'Keep explanations focused, accurate, and well-paced. ' +
-    'ALWAYS format every exponent, fraction, root, Greek letter, and math/physics symbol in proper LaTeX ($5^2$, $\\pi$, $\\frac{1}{2}$, $\\theta$, $\\times$, $\\sqrt{x}$, $\\Delta$) using $...$ for inline math and $$...$$ for display equations — NEVER write raw 5^2, pi, or 2*sin(30) in prose.';
+    'ALWAYS format every exponent, fraction, root, Greek letter, and math/physics symbol in proper LaTeX ($5^{2}$, $\\pi$, $\\frac{1}{2}$, $\\theta$, $\\times$, $\\sqrt{x}$, $\\Delta$, $10^{-6}$) using $...$ for inline math and $$...$$ for display equations — NEVER write raw ^ characters like 5^2 or x^2 in plain text or backticks, and never write pi or 2*sin(30) unformatted in prose.';
   switch (subject) {
     case 'math':
       return (
@@ -225,6 +225,8 @@ export function AiAssistantDrawer() {
   const [historySessions, setHistorySessions] = useState<AiChatSession[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [prompt, setPrompt] = useState('');
+  const [promptSupMode, setPromptSupMode] = useState(false);
+  const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const [streamingSubject, setStreamingSubject] = useState<AiSubject | null>(null);
@@ -429,6 +431,7 @@ export function AiAssistantDrawer() {
       return nextAll;
     });
     setPrompt('');
+    setPromptSupMode(false);
     clearAiSnippedImage();
     setLoading(true);
     setStreamingId(modelMsgId);
@@ -1113,11 +1116,28 @@ export function AiAssistantDrawer() {
           </button>
 
           <textarea
+            ref={promptInputRef}
             rows={1}
             dir="auto"
             disabled={isOfflineBlocked}
             value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
+            onChange={(e) => {
+              const el = e.target;
+              const processed = processSuperscriptInputChange({
+                prevValue: prompt,
+                nextValue: el.value,
+                selectionStart: el.selectionStart,
+                supMode: promptSupMode,
+              });
+              setPrompt(processed.value);
+              setPromptSupMode(processed.nextSupMode);
+              if (processed.nextCursor !== null) {
+                const posCursor = processed.nextCursor;
+                requestAnimationFrame(() =>
+                  promptInputRef.current?.setSelectionRange(posCursor, posCursor)
+                );
+              }
+            }}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === 'Enter' && !e.shiftKey) {

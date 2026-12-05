@@ -8,6 +8,7 @@ import {
 } from '../engine';
 import { useTranslation } from '../i18n';
 import { useWhiteboardStore } from '../store/whiteboardStore';
+import { processSuperscriptInputChange } from '../utils/mathFormat';
 
 export function GraphPlotterContent() {
   const { t } = useTranslation();
@@ -17,8 +18,9 @@ export function GraphPlotterContent() {
 
   const [curves, setCurves] = useState<GraphCurveSpec[]>([
     { expr: 'sin(x) * exp(-0.2*x)', color: GRAPH_CURVE_COLORS[0] },
-    { expr: '0.2*x^2 - 2', color: GRAPH_CURVE_COLORS[1] },
+    { expr: '0.2x² - 2', color: GRAPH_CURVE_COLORS[1] },
   ]);
+  const [supCurveIdx, setSupCurveIdx] = useState<number | null>(null);
   const [xMinStr, setXMinStr] = useState('-10');
   const [xMaxStr, setXMaxStr] = useState('10');
   const [yMinStr, setYMinStr] = useState('-5');
@@ -108,13 +110,39 @@ export function GraphPlotterContent() {
                 value={curve.expr}
                 placeholder={t.graphPlotter.placeholder}
                 onChange={(e) => {
-                  const val = e.target.value;
+                  const el = e.target;
+                  const processed = processSuperscriptInputChange({
+                    prevValue: curve.expr,
+                    nextValue: el.value,
+                    selectionStart: el.selectionStart,
+                    supMode: supCurveIdx === idx,
+                  });
+                  setSupCurveIdx(processed.nextSupMode ? idx : null);
                   setCurves((prev) =>
-                    prev.map((c, i) => (i === idx ? { ...c, expr: val } : c))
+                    prev.map((c, i) => (i === idx ? { ...c, expr: processed.value } : c))
                   );
+                  if (processed.nextCursor !== null) {
+                    const posCursor = processed.nextCursor;
+                    requestAnimationFrame(() => el.setSelectionRange(posCursor, posCursor));
+                  }
                 }}
                 className={`${inputClass} flex-1 ${!valid ? 'border-red-500/70' : ''}`}
               />
+              <button
+                type="button"
+                title="Exponent (xʸ)"
+                aria-pressed={supCurveIdx === idx}
+                onClick={() => setSupCurveIdx((curr) => (curr === idx ? null : idx))}
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold transition-colors ${
+                  supCurveIdx === idx
+                    ? 'bg-blue-600 text-white'
+                    : darkMode
+                      ? 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                      : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+                }`}
+              >
+                xʸ
+              </button>
               {curves.length > 1 && (
                 <button
                   type="button"

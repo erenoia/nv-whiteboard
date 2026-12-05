@@ -11,20 +11,180 @@ const SUPERSCRIPT_MAP: Record<string, string> = {
   '9': '⁹',
   '+': '⁺',
   '-': '⁻',
+  '−': '⁻',
   '(': '⁽',
   ')': '⁾',
-  n: 'ⁿ',
+  '=': '⁼',
+  a: 'ᵃ',
+  b: 'ᵇ',
+  c: 'ᶜ',
+  d: 'ᵈ',
+  e: 'ᵉ',
+  f: 'ᶠ',
+  g: 'ᵍ',
+  h: 'ʰ',
   i: 'ⁱ',
+  j: 'ʲ',
+  k: 'ᵏ',
+  l: 'ˡ',
+  m: 'ᵐ',
+  n: 'ⁿ',
+  o: 'ᵒ',
+  p: 'ᵖ',
+  r: 'ʳ',
+  s: 'ˢ',
+  t: 'ᵗ',
+  u: 'ᵘ',
+  v: 'ᵛ',
+  w: 'ʷ',
+  x: 'ˣ',
+  y: 'ʸ',
+  z: 'ᶻ',
 };
 
-function toUnicodeSuperscript(raw: string): string | null {
+const SUPERSCRIPT_REVERSE_MAP: Record<string, string> = Object.fromEntries(
+  Object.entries(SUPERSCRIPT_MAP)
+    .filter(([k]) => k !== '−')
+    .map(([k, v]) => [v, k])
+);
+
+const SUPERSCRIPT_CHARS_CLASS = Object.keys(SUPERSCRIPT_REVERSE_MAP)
+  .map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  .join('');
+
+const SUPERSCRIPT_RUN_RE = new RegExp(`([${SUPERSCRIPT_CHARS_CLASS}]+)`, 'g');
+
+export function toUnicodeSuperscript(raw: string): string | null {
   let out = '';
   for (const ch of raw) {
-    const mapped = SUPERSCRIPT_MAP[ch];
+    const mapped = SUPERSCRIPT_MAP[ch] ?? SUPERSCRIPT_MAP[ch.toLowerCase()];
     if (!mapped) return null;
     out += mapped;
   }
   return out || null;
+}
+
+export function expandUnicodeSuperscripts(raw: string): string {
+  return raw.replace(SUPERSCRIPT_RUN_RE, (run) => {
+    let decoded = '';
+    for (const ch of run) {
+      decoded += SUPERSCRIPT_REVERSE_MAP[ch] ?? ch;
+    }
+    return `^(${decoded})`;
+  });
+}
+
+export function convertRawExponentsToSuperscripts(input: string): string {
+  let out = input;
+  out = out.replace(/\^\{([^{}\n]+)\}/g, (_m, exp: string) => {
+    const clean = exp.trim();
+    return toUnicodeSuperscript(clean) ?? `^(${clean})`;
+  });
+  out = out.replace(/\^\(([^()\n]+)\)/g, (_m, exp: string) => {
+    const clean = exp.trim();
+    return toUnicodeSuperscript(clean) ?? `^(${clean})`;
+  });
+  out = out.replace(/\^([+\-−]?[0-9A-Za-z]+)/g, (_m, exp: string) => {
+    return toUnicodeSuperscript(exp) ?? `^${exp}`;
+  });
+  return out;
+}
+
+function getTrailingSuperscriptParenDepth(beforeCursor: string): {
+  hasTrailingSup: boolean;
+  openParenDepth: number;
+} {
+  let i = beforeCursor.length - 1;
+  let openCount = 0;
+  let closeCount = 0;
+  let count = 0;
+  while (i >= 0 && SUPERSCRIPT_REVERSE_MAP[beforeCursor[i]] !== undefined) {
+    if (beforeCursor[i] === '⁽') openCount++;
+    else if (beforeCursor[i] === '⁾') closeCount++;
+    count++;
+    i--;
+  }
+  return {
+    hasTrailingSup: count > 0,
+    openParenDepth: Math.max(0, openCount - closeCount),
+  };
+}
+
+export function mapCharInSuperscriptMode(
+  ch: string,
+  beforeCursor: string
+): { inserted: string; stayInSupMode: boolean } {
+  const { hasTrailingSup, openParenDepth } = getTrailingSuperscriptParenDepth(beforeCursor);
+  if (ch === '+' || ch === '-' || ch === '−') {
+    if (!hasTrailingSup || openParenDepth > 0) {
+      return { inserted: ch === '+' ? '⁺' : '⁻', stayInSupMode: true };
+    }
+    return { inserted: ch, stayInSupMode: false };
+  }
+  if (ch === ')') {
+    if (openParenDepth > 0) {
+      return { inserted: '⁾', stayInSupMode: openParenDepth > 1 };
+    }
+    return { inserted: ')', stayInSupMode: false };
+  }
+  const mapped = SUPERSCRIPT_MAP[ch] ?? SUPERSCRIPT_MAP[ch.toLowerCase()];
+  if (mapped && ch !== '=') {
+    return { inserted: mapped, stayInSupMode: true };
+  }
+  return { inserted: ch, stayInSupMode: false };
+}
+
+export function processSuperscriptInputChange(params: {
+  prevValue: string;
+  nextValue: string;
+  selectionStart: number | null;
+  supMode: boolean;
+}): { value: string; nextCursor: number | null; nextSupMode: boolean } {
+  const { prevValue, nextValue, selectionStart, supMode } = params;
+  const cursor = selectionStart ?? nextValue.length;
+
+  // Single character insertion
+  if (nextValue.length === prevValue.length + 1 && cursor > 0) {
+    const insertedChar = nextValue[cursor - 1];
+    const before = nextValue.slice(0, cursor - 1);
+    const after = nextValue.slice(cursor);
+
+    if (insertedChar === '^') {
+      return {
+        value: before + after,
+        nextCursor: cursor - 1,
+        nextSupMode: !supMode || before.length > 0,
+      };
+    }
+
+    if (supMode) {
+      const { inserted, stayInSupMode } = mapCharInSuperscriptMode(insertedChar, before);
+      return {
+        value: before + inserted + after,
+        nextCursor: before.length + inserted.length,
+        nextSupMode: stayInSupMode,
+      };
+    }
+  }
+
+  // Paste / multi-character replacement
+  if (nextValue.length > prevValue.length + 1 && nextValue.includes('^')) {
+    const converted = convertRawExponentsToSuperscripts(nextValue);
+    return {
+      value: converted,
+      nextCursor: converted.length - (nextValue.length - cursor),
+      nextSupMode: false,
+    };
+  }
+
+  // Deletion or non-superscript edit
+  if (supMode && cursor > 0) {
+    const prevCh = nextValue[cursor - 1];
+    const keep = SUPERSCRIPT_REVERSE_MAP[prevCh] !== undefined;
+    return { value: nextValue, nextCursor: selectionStart, nextSupMode: keep };
+  }
+
+  return { value: nextValue, nextCursor: selectionStart, nextSupMode: false };
 }
 
 /**
@@ -39,8 +199,22 @@ export function normalizeLatexDelimiters(markdown: string): string {
 
   return segments
     .map((segment, index) => {
-      // Odd indices are code blocks / inline code — leave untouched
-      if (index % 2 === 1) return segment;
+      // Odd indices are code blocks / inline code — leave fenced code untouched,
+      // but turn simple inline math backticks containing exponents (e.g. `5^2`) into $...$
+      if (index % 2 === 1) {
+        if (
+          !segment.startsWith('```') &&
+          /^`[A-Za-z0-9\s+\-*/=^(){}.π]+`$/.test(segment) &&
+          segment.includes('^')
+        ) {
+          const inner = segment
+            .slice(1, -1)
+            .trim()
+            .replace(/\^(-\s*[A-Za-z0-9]+|\d{2,})/g, (_m, exp: string) => `^{${exp.replace(/\s+/g, '')}}`);
+          return `$${inner}$`;
+        }
+        return segment;
+      }
 
       let text = segment;
 
@@ -73,6 +247,34 @@ export function normalizeLatexDelimiters(markdown: string): string {
         /(?<!\$\$\s*)(\\begin\{(aligned|align\*?|cases|pmatrix|bmatrix|matrix)\}[\s\S]*?\\end\{\2\})(?!\s*\$\$)/g,
         (_match, block: string) => `\n\n$$\n${block.trim()}\n$$\n\n`
       );
+
+      // Brace unbraced multi-char negative/digit exponents inside math spans (e.g. $10^-6$ -> $10^{-6}$)
+      text = text.replace(/(\$[^$\n]+\$|\$\$[\s\S]*?\$\$)/g, (mathSpan) =>
+        mathSpan.replace(
+          /\^(-\s*[A-Za-z0-9]+|\d{2,})/g,
+          (_m, exp: string) => `^{${exp.replace(/\s+/g, '')}}`
+        )
+      );
+
+      // Wrap any bare base^exp outside existing $...$, $$...$$, and URLs so KaTeX renders raised exponents
+      const parts = text.split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$|https?:\/\/\S+)/g);
+      text = parts
+        .map((part, pIdx) => {
+          if (pIdx % 2 === 1) return part;
+          return part.replace(
+            /((?:\([^()\n]+\)|[A-Za-z0-9\u0370-\u03FFπ]+))\^(\{[^{}\n]+\}|\([^()\n]+\)|[+\-]?[A-Za-z0-9]+)/g,
+            (_m, base: string, rawExp: string) => {
+              let exp = rawExp.trim();
+              if (exp.startsWith('{') && exp.endsWith('}')) {
+                exp = exp.slice(1, -1).trim();
+              } else if (exp.startsWith('(') && exp.endsWith(')')) {
+                exp = exp.slice(1, -1).trim();
+              }
+              return `$${base}^{${exp}}$`;
+            }
+          );
+        })
+        .join('');
 
       // Prevent inline math or sentences from gluing onto numbered steps (e.g. "$...$2. **Step**")
       text = text.replace(/([^\n])\s*(\d+\.\s+\*\*)/g, '$1\n\n$2');
@@ -148,15 +350,8 @@ export function formatMathForBoard(input: string): string {
     out = out.replace(pattern, replacement);
   }
 
-  // Convert braced exponents ^{...} and simple exponents ^2, ^-3, ^n -> Unicode superscripts
-  out = out.replace(/\^\{([^{}]+)\}/g, (_m, exp: string) => {
-    const clean = exp.trim();
-    return toUnicodeSuperscript(clean) ?? `^(${clean})`;
-  });
-  out = out.replace(/\^([+\-]?[0-9n]+|\([0-9+\-n]+\))/g, (_m, exp: string) => {
-    const clean = exp.startsWith('(') && exp.endsWith(')') ? exp.slice(1, -1) : exp;
-    return toUnicodeSuperscript(clean) ?? `^${exp}`;
-  });
+  // Convert braced, parenthesized, and bare exponents -> Unicode superscripts
+  out = convertRawExponentsToSuperscripts(out);
 
   // Convert remaining multiplication asterisks between tokens into ×
   out = out.replace(/(?<=\S)\s*\*\s*(?=\S)/g, ' × ');

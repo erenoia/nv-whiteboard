@@ -7,6 +7,11 @@ import {
 } from '../engine';
 import { useTranslation } from '../i18n';
 import { useWhiteboardStore } from '../store/whiteboardStore';
+import {
+  convertRawExponentsToSuperscripts,
+  mapCharInSuperscriptMode,
+  processSuperscriptInputChange,
+} from '../utils/mathFormat';
 
 interface HistoryEntry {
   expr: string;
@@ -37,6 +42,7 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
   const [expr, setExpr] = useState('');
   const [displayResult, setDisplayResult] = useState('0');
   const [hasError, setHasError] = useState(false);
+  const [supMode, setSupMode] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -70,8 +76,10 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
       setDisplayResult(res.formatted);
       setHasError(false);
       if (commitHistory) {
+        setSupMode(false);
+        const prettyExpr = convertRawExponentsToSuperscripts(trimmed);
         setHistory((prev) => {
-          const next = [{ expr: trimmed, result: res.formatted }, ...prev];
+          const next = [{ expr: prettyExpr, result: res.formatted }, ...prev];
           return next.slice(0, 5);
         });
       }
@@ -83,8 +91,39 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
   };
 
   const appendToken = (token: string) => {
+    let nextSup = supMode;
     setExpr((prev) => {
-      const next = prev + token;
+      let next = prev;
+      if (nextSup) {
+        if (token.length === 1) {
+          const mapped = mapCharInSuperscriptMode(token, prev);
+          next = prev + mapped.inserted;
+          nextSup = mapped.stayInSupMode;
+        } else {
+          next = prev + token;
+          nextSup = false;
+        }
+      } else {
+        next = prev + token;
+      }
+      setSupMode(nextSup);
+      const res = evaluateMathExpression(next, angleMode);
+      if (res.ok) {
+        setDisplayResult(res.formatted);
+        setHasError(false);
+      }
+      return next;
+    });
+  };
+
+  const applySquare = () => {
+    setSupMode(false);
+    setExpr((prev) => {
+      const base = prev.trim() || displayResult;
+      const isSimpleBase =
+        /^[\d.πe⁰¹²³⁴⁵⁶⁷⁸⁹]+$/.test(base) ||
+        (base.startsWith('(') && base.endsWith(')'));
+      const next = isSimpleBase ? `${base}²` : `(${base})²`;
       const res = evaluateMathExpression(next, angleMode);
       if (res.ok) {
         setDisplayResult(res.formatted);
@@ -95,6 +134,7 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
   };
 
   const applyUnaryWrapper = (prefix: string, suffix: string) => {
+    setSupMode(false);
     setExpr((prev) => {
       const base = prev.trim() || displayResult;
       const next = `${prefix}${base}${suffix}`;
@@ -109,6 +149,7 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
 
   const handleClear = () => {
     setExpr('');
+    setSupMode(false);
     setDisplayResult('0');
     setHasError(false);
   };
@@ -119,6 +160,7 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
       if (!next.trim()) {
         setDisplayResult('0');
         setHasError(false);
+        setSupMode(false);
       } else {
         const res = evaluateMathExpression(next, angleMode);
         if (res.ok) {
@@ -131,7 +173,7 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
   };
 
   const handleInsertToBoard = () => {
-    const trimmed = expr.trim();
+    const trimmed = convertRawExponentsToSuperscripts(expr.trim());
     if (!trimmed) {
       insertCalculatorText(displayResult);
       return;
@@ -260,6 +302,7 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
                 type="button"
                 onClick={() => {
                   setExpr(item.expr);
+                  setSupMode(false);
                   setDisplayResult(item.result);
                   setHasError(false);
                 }}
@@ -275,40 +318,64 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
           </div>
         )}
 
-        <input
-          ref={inputRef}
-          type="text"
-          value={expr}
-          placeholder={t.calculator.placeholder}
-          onChange={(e) => {
-            const next = e.target.value;
-            setExpr(next);
-            if (!next.trim()) {
-              setDisplayResult('0');
-              setHasError(false);
-            } else {
-              const res = evaluateMathExpression(next, angleMode);
-              if (res.ok) {
-                setDisplayResult(res.formatted);
-                setHasError(false);
+        <div className="relative">
+          {supMode && (
+            <span
+              className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 rounded bg-blue-600 px-1 py-0.5 text-[9px] font-bold text-white"
+              title="Exponent mode"
+            >
+              xʸ
+            </span>
+          )}
+          <input
+            ref={inputRef}
+            type="text"
+            value={expr}
+            placeholder={t.calculator.placeholder}
+            onChange={(e) => {
+              const el = e.target;
+              const processed = processSuperscriptInputChange({
+                prevValue: expr,
+                nextValue: el.value,
+                selectionStart: el.selectionStart,
+                supMode,
+              });
+              const next = processed.value;
+              setExpr(next);
+              setSupMode(processed.nextSupMode);
+              if (processed.nextCursor !== null) {
+                const posCursor = processed.nextCursor;
+                requestAnimationFrame(() => {
+                  inputRef.current?.setSelectionRange(posCursor, posCursor);
+                });
               }
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              evaluateCurrent(true);
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              setCalculatorOpen(false);
-            }
-          }}
-          className={`w-full rounded-xl border px-2.5 py-1.5 text-right text-xs font-medium outline-none focus:ring-2 focus:ring-blue-500/40 ${
-            darkMode
-              ? 'border-zinc-700/80 bg-zinc-950/60 text-zinc-100 placeholder:text-zinc-500'
-              : 'border-zinc-200 bg-zinc-50/90 text-zinc-800 placeholder:text-zinc-400'
-          }`}
-        />
+              if (!next.trim()) {
+                setDisplayResult('0');
+                setHasError(false);
+              } else {
+                const res = evaluateMathExpression(next, angleMode);
+                if (res.ok) {
+                  setDisplayResult(res.formatted);
+                  setHasError(false);
+                }
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                evaluateCurrent(true);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setCalculatorOpen(false);
+              }
+            }}
+            className={`w-full rounded-xl border py-1.5 pr-2.5 ${supMode ? 'pl-8' : 'pl-2.5'} text-right text-xs font-medium outline-none focus:ring-2 focus:ring-blue-500/40 ${
+              darkMode
+                ? 'border-zinc-700/80 bg-zinc-950/60 text-zinc-100 placeholder:text-zinc-500'
+                : 'border-zinc-200 bg-zinc-50/90 text-zinc-800 placeholder:text-zinc-400'
+            }`}
+          />
+        </div>
 
         <div
           className={`truncate text-right text-lg font-bold tabular-nums ${
@@ -349,7 +416,7 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
         <button type="button" onClick={() => appendToken('√(')} className={fnBtn}>
           √
         </button>
-        <button type="button" onClick={() => applyUnaryWrapper('(', ')^2')} className={fnBtn}>
+        <button type="button" onClick={applySquare} className={fnBtn}>
           x²
         </button>
 
@@ -438,8 +505,26 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
         <button type="button" onClick={() => appendToken('.')} className={keyBtn}>
           .
         </button>
-        <button type="button" onClick={() => appendToken('^')} className={keyBtn}>
-          ^
+        <button
+          type="button"
+          onClick={() => {
+            if (!expr.trim() && displayResult !== '0') {
+              setExpr(displayResult);
+            }
+            setSupMode((s) => !s);
+            inputRef.current?.focus();
+          }}
+          aria-pressed={supMode}
+          title="Exponent (xʸ)"
+          className={`flex h-8 items-center justify-center rounded-lg text-xs font-semibold transition-colors active:scale-95 ${
+            supMode
+              ? 'bg-blue-600 text-white shadow-xs'
+              : darkMode
+                ? 'bg-zinc-800/80 text-zinc-100 hover:bg-zinc-700'
+                : 'bg-zinc-100/90 text-zinc-800 hover:bg-zinc-200/80'
+          }`}
+        >
+          xʸ
         </button>
         <button type="button" onClick={() => appendToken('+')} className={keyBtn}>
           +

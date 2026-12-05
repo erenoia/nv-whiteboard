@@ -1,5 +1,6 @@
 import { clamp, quantizeCoord } from '../math';
 import { compileMathExpression } from '../mathEvaluator';
+import { convertRawExponentsToSuperscripts } from '../../utils/mathFormat';
 import type { ElementHandler, RenderContext } from '../registry';
 import type {
   Bounds,
@@ -196,7 +197,7 @@ export function renderGraphPlot(
       const spec = expressions[c];
       if (!spec.expr.trim()) continue;
       ctx.fillStyle = spec.color || GRAPH_CURVE_COLORS[c % GRAPH_CURVE_COLORS.length];
-      ctx.fillText(`y = ${spec.expr}`, x + 10, ly);
+      ctx.fillText(`y = ${convertRawExponentsToSuperscripts(spec.expr)}`, x + 10, ly);
       ly += 14;
     }
   }

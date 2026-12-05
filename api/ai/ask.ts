@@ -24,7 +24,7 @@ const ipRequests = new Map<string, number[]>();
 const STRICT_LATEX_RULE =
   'Always respond in the same language as the user (e.g. Arabic, English, French, Spanish, German, Chinese, Portuguese, Turkish). ' +
   'Keep explanations focused, accurate, and well-paced. ' +
-  'ALWAYS format every exponent, fraction, root, Greek letter, and math/physics symbol in proper LaTeX ($5^2$, $\\pi$, $\\frac{1}{2}$, $\\theta$, $\\times$, $\\sqrt{x}$, $\\Delta$) using $...$ for inline math and $$...$$ for display equations — NEVER write raw 5^2, pi, or 2*sin(30) in prose.';
+  'ALWAYS format every exponent, fraction, root, Greek letter, and math/physics symbol in proper LaTeX ($5^{2}$, $\\pi$, $\\frac{1}{2}$, $\\theta$, $\\times$, $\\sqrt{x}$, $\\Delta$, $10^{-6}$) using $...$ for inline math and $$...$$ for display equations — NEVER write raw ^ characters like 5^2 or x^2 in plain text or backticks, and never write pi or 2*sin(30) unformatted in prose.';
 
 export function buildSubjectSystemInstruction(subject: AiSubject): string {
   switch (subject) {

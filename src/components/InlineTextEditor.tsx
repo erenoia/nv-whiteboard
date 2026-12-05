@@ -10,6 +10,7 @@ import {
 } from '../engine';
 import { useTranslation } from '../i18n';
 import { useWhiteboardStore } from '../store/whiteboardStore';
+import { processSuperscriptInputChange } from '../utils/mathFormat';
 
 export function InlineTextEditor() {
   const { t } = useTranslation();
@@ -23,6 +24,7 @@ export function InlineTextEditor() {
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [draftText, setDraftText] = useState('');
+  const [supMode, setSupMode] = useState(false);
   const latestDraftRef = useRef('');
   const latestElementIdRef = useRef<string | null>(null);
   const committedRef = useRef(false);
@@ -80,6 +82,7 @@ export function InlineTextEditor() {
   useEffect(() => {
     if (!element) return;
     committedRef.current = false;
+    setSupMode(false);
     latestElementIdRef.current = element.id;
     latestDraftRef.current = element.text;
     setDraftText(element.text);
@@ -157,9 +160,21 @@ export function InlineTextEditor() {
       value={draftText}
       placeholder={isSticky ? t.selection.notePlaceholder : t.selection.textPlaceholder}
       onChange={(e) => {
-        const nextVal = e.target.value;
+        const el = e.target;
+        const processed = processSuperscriptInputChange({
+          prevValue: latestDraftRef.current,
+          nextValue: el.value,
+          selectionStart: el.selectionStart,
+          supMode,
+        });
+        const nextVal = processed.value;
         latestDraftRef.current = nextVal;
         setDraftText(nextVal);
+        setSupMode(processed.nextSupMode);
+        if (processed.nextCursor !== null) {
+          const posCursor = processed.nextCursor;
+          requestAnimationFrame(() => textareaRef.current?.setSelectionRange(posCursor, posCursor));
+        }
       }}
       onPointerDown={(e) => e.stopPropagation()}
       onBlur={commitAndClose}

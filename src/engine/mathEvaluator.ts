@@ -1,3 +1,5 @@
+import { expandUnicodeSuperscripts } from '../utils/mathFormat';
+
 export type AngleMode = 'deg' | 'rad';
 
 export interface EvalResult {
@@ -50,7 +52,7 @@ function factorial(n: number): number {
 }
 
 function tokenize(raw: string, allowedVars: ReadonlySet<string>): Token[] {
-  const input = raw
+  const input = expandUnicodeSuperscripts(raw)
     .replace(/×/g, '*')
     .replace(/÷/g, '/')
     .replace(/−/g, '-')

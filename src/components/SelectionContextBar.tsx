@@ -88,6 +88,22 @@ export function SelectionContextBar() {
   ).length;
   const canAlignHandwriting = unlockedInkStrokesCount >= 2;
 
+  const hasNonFrameSelection = selected.some((e) => e.type !== 'frame' && e.type !== 'eraser');
+  const zScopeIds = (
+    hasNonFrameSelection
+      ? elements.filter((e) => e.type !== 'frame' && e.type !== 'eraser')
+      : elements.filter((e) => e.type === 'frame')
+  ).map((e) => e.id);
+  const zSelectedIds = zScopeIds.filter((id) => selectedSet.has(id));
+  const canBringToFront =
+    zSelectedIds.length > 0 &&
+    zScopeIds.length > zSelectedIds.length &&
+    zScopeIds.slice(-zSelectedIds.length).some((id, idx) => id !== zSelectedIds[idx]);
+  const canSendToBack =
+    zSelectedIds.length > 0 &&
+    zScopeIds.length > zSelectedIds.length &&
+    zScopeIds.slice(0, zSelectedIds.length).some((id, idx) => id !== zSelectedIds[idx]);
+
   const activeStickyColor = onlyStickyNotes ? selected[0].color.toUpperCase() : null;
   const activeTextColor = onlyText ? selected[0].color.toUpperCase() : null;
   const activeFontSize = onlyText ? selected[0].fontSize : null;
@@ -537,8 +553,9 @@ export function SelectionContextBar() {
         type="button"
         title={t.selection.bringToFront}
         aria-label={t.selection.bringToFront}
+        disabled={!canBringToFront}
         onClick={bringSelectedToFront}
-        className={btnClass}
+        className={`${btnClass} disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent`}
       >
         <BringToFront className="h-3.5 w-3.5" />
       </button>
@@ -547,8 +564,9 @@ export function SelectionContextBar() {
         type="button"
         title={t.selection.sendToBack}
         aria-label={t.selection.sendToBack}
+        disabled={!canSendToBack}
         onClick={sendSelectedToBack}
-        className={btnClass}
+        className={`${btnClass} disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent`}
       >
         <SendToBack className="h-3.5 w-3.5" />
       </button>

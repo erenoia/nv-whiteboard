@@ -140,12 +140,23 @@ function renderKatexDomToCanvas(
     node = walker.nextNode();
   }
 
-  // 2. Draw fraction / overline / underline / square-root horizontal rules
+  // 2. Draw fraction / overline / underline / square-root horizontal rules & boxed borders
   const lines = katexRoot.querySelectorAll('.frac-line, .overline-line, .underline-line');
   for (const line of lines) {
     const r = line.getBoundingClientRect();
     if (r.width > 0) {
       ctx.fillRect(r.left + offsetX, r.top + offsetY, r.width, Math.max(1.2, r.height));
+    }
+  }
+  const boxes = katexRoot.querySelectorAll('.fbox, .fcolorbox');
+  for (const box of boxes) {
+    const r = box.getBoundingClientRect();
+    if (r.width > 2 && r.height > 2) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(r.left + offsetX, r.top + offsetY, r.width, r.height);
+      ctx.restore();
     }
   }
 

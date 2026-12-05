@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   boundsIntersect,
   buildHighlighterPassPaths,
+  buildZOrderRuns,
   clamp,
   drawEraserSegment,
   drawHighlighterNibSegment,
@@ -78,22 +79,50 @@ function clearOffscreen(c: HTMLCanvasElement | null): void {
   }
 }
 
+type CachedStageRun =
+  | {
+      kind: 'ink';
+      penCanvas: HTMLCanvasElement | null;
+      hlCanvas: HTMLCanvasElement | null;
+    }
+  | {
+      kind: 'objects';
+      items: CanvasElement[];
+    };
+
+function ensurePooledCanvas(
+  pool: HTMLCanvasElement[],
+  idx: number,
+  widthPx: number,
+  heightPx: number
+): HTMLCanvasElement {
+  let c = pool[idx];
+  if (!c) {
+    c = document.createElement('canvas');
+    pool[idx] = c;
+  }
+  if (c.width !== widthPx || c.height !== heightPx) {
+    c.width = widthPx;
+    c.height = heightPx;
+  }
+  return c;
+}
+
 export function CanvasStage() {
   const { t } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  // Persistent offscreen layer caches
-  const committedPenCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const committedHighlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const workingPenCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Persistent offscreen layer caches (z-order interleaved ink runs + object runs)
+  const layerRunsRef = useRef<CachedStageRun[]>([]);
+  const penPoolRef = useRef<HTMLCanvasElement[]>([]);
+  const hlPoolRef = useRef<HTMLCanvasElement[]>([]);
+  const workingEraserPenPoolRef = useRef<HTMLCanvasElement[]>([]);
+  const workingEraserHlPoolRef = useRef<HTMLCanvasElement[]>([]);
   const workingHighlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const activePassCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const compositeHighlighterCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const hasCommittedPenRef = useRef(false);
-  const hasCommittedHighlighterRef = useRef(false);
-  const hasCommittedObjectsRef = useRef(false);
   const hasCommittedFramesRef = useRef(false);
   const committedDirtyRef = useRef(true);
   const isHighlighterDraggingRef = useRef(false);
@@ -135,9 +164,6 @@ export function CanvasStage() {
     const viewBounds = getViewportWorldBounds(width, height, camera, 48);
 
     const visibleElements: CanvasElement[] = [];
-    let hasPen = false;
-    let hasHighlighter = false;
-    let hasObjects = false;
     let hasFrames = false;
 
     for (let i = 0; i < elements.length; i++) {
@@ -145,88 +171,119 @@ export function CanvasStage() {
       if (hiddenIds.has(el.id)) continue;
       if (!boundsIntersect(el.bounds, viewBounds)) continue;
       visibleElements.push(el);
-      if (el.type === 'stroke') hasPen = true;
-      else if (el.type === 'highlighter') hasHighlighter = true;
-      else if (el.type === 'frame') hasFrames = true;
-      else if (!isInkLayerElement(el)) hasObjects = true;
+      if (el.type === 'frame') hasFrames = true;
     }
 
-    hasCommittedPenRef.current = hasPen;
-    hasCommittedHighlighterRef.current = hasHighlighter;
-    hasCommittedObjectsRef.current = hasObjects;
     hasCommittedFramesRef.current = hasFrames;
 
     const wPx = mainCanvas.width;
     const hPx = mainCanvas.height;
+    const zRuns = buildZOrderRuns(visibleElements);
+    const nextRuns: CachedStageRun[] = [];
+    let inkPoolIdx = 0;
 
-    if (hasPen) {
-      const penCanvas = ensureOffscreenCanvas(committedPenCanvasRef, wPx, hPx);
-      const penCtx = penCanvas.getContext('2d');
-      if (penCtx) {
-        penCtx.setTransform(1, 0, 0, 1, 0, 0);
-        penCtx.clearRect(0, 0, wPx, hPx);
-        penCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        penCtx.translate(camera.x, camera.y);
-        penCtx.scale(camera.zoom, camera.zoom);
+    for (let r = 0; r < zRuns.length; r++) {
+      const run = zRuns[r];
+      if (run.kind === 'objects') {
+        nextRuns.push({ kind: 'objects', items: run.elements });
+        continue;
+      }
 
-        for (let i = 0; i < visibleElements.length; i++) {
-          const el = visibleElements[i];
-          if (el.type === 'stroke' || el.type === 'eraser') {
-            elementRegistry.render(penCtx, el, { zoom: camera.zoom, darkMode });
+      let runHasPen = false;
+      let runHasHl = false;
+      for (let i = 0; i < run.elements.length; i++) {
+        if (run.elements[i].type === 'stroke') runHasPen = true;
+        else if (run.elements[i].type === 'highlighter') runHasHl = true;
+      }
+
+      let penCanvas: HTMLCanvasElement | null = null;
+      if (runHasPen) {
+        penCanvas = ensurePooledCanvas(penPoolRef.current, inkPoolIdx, wPx, hPx);
+        const penCtx = penCanvas.getContext('2d');
+        if (penCtx) {
+          penCtx.setTransform(1, 0, 0, 1, 0, 0);
+          penCtx.clearRect(0, 0, wPx, hPx);
+          penCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          penCtx.translate(camera.x, camera.y);
+          penCtx.scale(camera.zoom, camera.zoom);
+
+          for (let i = 0; i < run.elements.length; i++) {
+            const el = run.elements[i];
+            if (el.type === 'stroke' || el.type === 'eraser') {
+              elementRegistry.render(penCtx, el, { zoom: camera.zoom, darkMode });
+            }
+          }
+          for (let i = 0; i < run.laterErasers.length; i++) {
+            elementRegistry.render(penCtx, run.laterErasers[i], { zoom: camera.zoom, darkMode });
           }
         }
       }
-    } else {
-      clearOffscreen(committedPenCanvasRef.current);
-    }
 
-    if (hasHighlighter) {
-      const hlCanvas = ensureOffscreenCanvas(committedHighlighterCanvasRef, wPx, hPx);
-      const passCanvas = ensureOffscreenCanvas(activePassCanvasRef, wPx, hPx);
-      const hlCtx = hlCanvas.getContext('2d');
-      const passCtx = passCanvas.getContext('2d');
+      let hlCanvas: HTMLCanvasElement | null = null;
+      if (runHasHl) {
+        hlCanvas = ensurePooledCanvas(hlPoolRef.current, inkPoolIdx, wPx, hPx);
+        const passCanvas = ensureOffscreenCanvas(activePassCanvasRef, wPx, hPx);
+        const hlCtx = hlCanvas.getContext('2d');
+        const passCtx = passCanvas.getContext('2d');
 
-      if (hlCtx && passCtx) {
-        hlCtx.setTransform(1, 0, 0, 1, 0, 0);
-        hlCtx.clearRect(0, 0, wPx, hPx);
+        if (hlCtx && passCtx) {
+          hlCtx.setTransform(1, 0, 0, 1, 0, 0);
+          hlCtx.clearRect(0, 0, wPx, hPx);
 
-        for (let i = 0; i < visibleElements.length; i++) {
-          const el = visibleElements[i];
-          if (el.type === 'highlighter') {
-            const passPaths = buildHighlighterPassPaths(el);
-            for (let p = 0; p < passPaths.length; p++) {
-              passCtx.setTransform(1, 0, 0, 1, 0, 0);
-              passCtx.clearRect(0, 0, wPx, hPx);
-              passCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-              passCtx.translate(camera.x, camera.y);
-              passCtx.scale(camera.zoom, camera.zoom);
-              passCtx.globalCompositeOperation = 'source-over';
-              passCtx.globalAlpha = 1;
-              passCtx.fillStyle = el.color;
-              passCtx.fill(passPaths[p], 'nonzero');
+          for (let i = 0; i < run.elements.length; i++) {
+            const el = run.elements[i];
+            if (el.type === 'highlighter') {
+              const passPaths = buildHighlighterPassPaths(el);
+              for (let p = 0; p < passPaths.length; p++) {
+                passCtx.setTransform(1, 0, 0, 1, 0, 0);
+                passCtx.clearRect(0, 0, wPx, hPx);
+                passCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                passCtx.translate(camera.x, camera.y);
+                passCtx.scale(camera.zoom, camera.zoom);
+                passCtx.globalCompositeOperation = 'source-over';
+                passCtx.globalAlpha = 1;
+                passCtx.fillStyle = el.color;
+                passCtx.fill(passPaths[p], 'nonzero');
 
+                hlCtx.save();
+                hlCtx.setTransform(1, 0, 0, 1, 0, 0);
+                hlCtx.globalCompositeOperation = 'source-over';
+                hlCtx.globalAlpha = HIGHLIGHTER_PASS_ALPHA;
+                hlCtx.drawImage(passCanvas, 0, 0);
+                hlCtx.restore();
+              }
+            } else if (el.type === 'eraser') {
               hlCtx.save();
-              hlCtx.setTransform(1, 0, 0, 1, 0, 0);
-              hlCtx.globalCompositeOperation = 'source-over';
-              hlCtx.globalAlpha = HIGHLIGHTER_PASS_ALPHA;
-              hlCtx.drawImage(passCanvas, 0, 0);
+              hlCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              hlCtx.translate(camera.x, camera.y);
+              hlCtx.scale(camera.zoom, camera.zoom);
+              elementRegistry.render(hlCtx, el, { zoom: camera.zoom, darkMode });
               hlCtx.restore();
             }
-          } else if (el.type === 'eraser') {
+          }
+
+          if (run.laterErasers.length > 0) {
             hlCtx.save();
             hlCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
             hlCtx.translate(camera.x, camera.y);
             hlCtx.scale(camera.zoom, camera.zoom);
-            elementRegistry.render(hlCtx, el, { zoom: camera.zoom, darkMode });
+            for (let i = 0; i < run.laterErasers.length; i++) {
+              elementRegistry.render(hlCtx, run.laterErasers[i], { zoom: camera.zoom, darkMode });
+            }
             hlCtx.restore();
           }
-        }
 
-        clearOffscreen(passCanvas);
+          clearOffscreen(passCanvas);
+        }
       }
-    } else {
-      clearOffscreen(committedHighlighterCanvasRef.current);
+
+      if (penCanvas || hlCanvas) {
+        nextRuns.push({ kind: 'ink', penCanvas, hlCanvas });
+        inkPoolIdx++;
+      }
     }
+
+    layerRunsRef.current = nextRuns;
   }, []);
 
   const renderFrame = useCallback(() => {
@@ -303,15 +360,70 @@ export function CanvasStage() {
       ? previewItems.filter((e) => !isInkLayerElement(e) && e.type !== 'frame')
       : [];
 
-    const penSource = isAreaEraserDraggingRef.current
-      ? hasCommittedPenRef.current
-        ? workingPenCanvasRef.current
-        : null
-      : hasCommittedPenRef.current
-        ? committedPenCanvasRef.current
-        : null;
+    // Render committed runs in exact z-order (ink <-> objects)
+    const runs = layerRunsRef.current;
+    let inkRunIdx = 0;
+    for (let r = 0; r < runs.length; r++) {
+      const run = runs[r];
+      if (run.kind === 'objects') {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.translate(camera.x, camera.y);
+        ctx.scale(camera.zoom, camera.zoom);
+        for (let i = 0; i < run.items.length; i++) {
+          const el = run.items[i];
+          const renderEl =
+            el.id === editingElementId && (el.type === 'sticky-note' || el.type === 'text')
+              ? { ...el, text: '' }
+              : el;
+          elementRegistry.render(ctx, renderEl, { zoom: camera.zoom, darkMode });
+        }
+        ctx.restore();
+        continue;
+      }
 
-    let highlighterSource: HTMLCanvasElement | null = null;
+      const penSrc = isAreaEraserDraggingRef.current
+        ? run.penCanvas
+          ? workingEraserPenPoolRef.current[inkRunIdx] ?? null
+          : null
+        : run.penCanvas;
+      const hlSrc = isAreaEraserDraggingRef.current
+        ? run.hlCanvas
+          ? workingEraserHlPoolRef.current[inkRunIdx] ?? null
+          : null
+        : run.hlCanvas;
+      inkRunIdx++;
+
+      const drawRunPen = () => {
+        if (!penSrc) return;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.drawImage(penSrc, 0, 0);
+        ctx.restore();
+      };
+
+      const drawRunHl = () => {
+        if (!hlSrc) return;
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalCompositeOperation = darkMode ? 'source-over' : 'multiply';
+        ctx.globalAlpha = HIGHLIGHTER_LAYER_MAX_ALPHA;
+        ctx.drawImage(hlSrc, 0, 0);
+        ctx.restore();
+      };
+
+      if (darkMode) {
+        drawRunHl();
+        drawRunPen();
+      } else {
+        drawRunPen();
+        drawRunHl();
+      }
+    }
+
+    // Active live highlighter drag overlay on top
     if (isHighlighterDraggingRef.current) {
       const comp = ensureOffscreenCanvas(
         compositeHighlighterCanvasRef,
@@ -332,116 +444,47 @@ export function CanvasStage() {
           compCtx.globalAlpha = HIGHLIGHTER_PASS_ALPHA;
           compCtx.drawImage(activePassCanvasRef.current, 0, 0);
         }
-        highlighterSource = comp;
-      }
-    } else if (isAreaEraserDraggingRef.current) {
-      highlighterSource = hasCommittedHighlighterRef.current
-        ? workingHighlighterCanvasRef.current
-        : null;
-    } else {
-      highlighterSource = hasCommittedHighlighterRef.current
-        ? committedHighlighterCanvasRef.current
-        : null;
-    }
-
-    const drawPenPass = () => {
-      if (penSource) {
-        ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = 1;
-        ctx.drawImage(penSource, 0, 0);
-        ctx.restore();
-      }
-      if (draftPen || previewPens.length > 0) {
-        ctx.save();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.translate(camera.x, camera.y);
-        ctx.scale(camera.zoom, camera.zoom);
-        if (draftPen) {
-          elementRegistry.render(ctx, draftPen, {
-            zoom: camera.zoom,
-            darkMode,
-            isPreview: true,
-          });
-        }
-        for (const pEl of previewPens) {
-          elementRegistry.render(ctx, pEl, {
-            zoom: camera.zoom,
-            darkMode,
-            isPreview: true,
-          });
-        }
-        ctx.restore();
-      }
-    };
-
-    const drawHighlighterPass = () => {
-      if (highlighterSource) {
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = darkMode ? 'source-over' : 'multiply';
         ctx.globalAlpha = HIGHLIGHTER_LAYER_MAX_ALPHA;
-        ctx.drawImage(highlighterSource, 0, 0);
+        ctx.drawImage(comp, 0, 0);
         ctx.restore();
       }
-      if (previewHighlighters.length > 0) {
-        ctx.save();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.translate(camera.x, camera.y);
-        ctx.scale(camera.zoom, camera.zoom);
-        ctx.globalCompositeOperation = darkMode ? 'source-over' : 'multiply';
-        for (const hl of previewHighlighters) {
-          elementRegistry.render(ctx, hl, {
-            zoom: camera.zoom,
-            darkMode,
-            isPreview: true,
-          });
-        }
-        ctx.restore();
-      }
-    };
-
-    if (darkMode) {
-      drawHighlighterPass();
-      drawPenPass();
-    } else {
-      drawPenPass();
-      drawHighlighterPass();
     }
 
-    // Dedicated Non-Ink Object Layer (sticky notes, text, shapes, images)
-    // Strictly isolated from `destination-out` ink erasing and background grids.
-    if (hasCommittedObjectsRef.current || previewObjects.length > 0) {
-      const viewBounds = getViewportWorldBounds(width, height, camera, 48);
-      const hiddenIds = hiddenIdsRef.current;
-      const elements = state.elements;
-
+    // Active draft pen & transform previews (move/resize) rendered cleanly on top
+    if (
+      draftPen ||
+      previewPens.length > 0 ||
+      previewHighlighters.length > 0 ||
+      previewObjects.length > 0
+    ) {
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.translate(camera.x, camera.y);
       ctx.scale(camera.zoom, camera.zoom);
-
-      for (let i = 0; i < elements.length; i++) {
-        const el = elements[i];
-        if (isInkLayerElement(el) || el.type === 'frame' || hiddenIds.has(el.id)) continue;
-        if (!boundsIntersect(el.bounds, viewBounds)) continue;
-        // Hide canvas text while inline textarea is open to avoid double-rendering
-        const renderEl =
-          el.id === editingElementId && (el.type === 'sticky-note' || el.type === 'text')
-            ? { ...el, text: '' }
-            : el;
-        elementRegistry.render(ctx, renderEl, { zoom: camera.zoom, darkMode });
-      }
-
-      for (const obj of previewObjects) {
-        elementRegistry.render(ctx, obj, {
+      if (draftPen) {
+        elementRegistry.render(ctx, draftPen, {
           zoom: camera.zoom,
           darkMode,
           isPreview: true,
         });
       }
-
+      for (const pEl of previewPens) {
+        elementRegistry.render(ctx, pEl, { zoom: camera.zoom, darkMode, isPreview: true });
+      }
+      if (previewHighlighters.length > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = darkMode ? 'source-over' : 'multiply';
+        for (const hl of previewHighlighters) {
+          elementRegistry.render(ctx, hl, { zoom: camera.zoom, darkMode, isPreview: true });
+        }
+        ctx.restore();
+      }
+      for (const obj of previewObjects) {
+        elementRegistry.render(ctx, obj, { zoom: camera.zoom, darkMode, isPreview: true });
+      }
       ctx.restore();
     }
 
@@ -561,13 +604,6 @@ export function CanvasStage() {
         mainCanvas.height
       );
       clearOffscreen(working);
-      if (hasCommittedHighlighterRef.current && committedHighlighterCanvasRef.current) {
-        const wCtx = working.getContext('2d');
-        if (wCtx) {
-          wCtx.setTransform(1, 0, 0, 1, 0, 0);
-          wCtx.drawImage(committedHighlighterCanvasRef.current, 0, 0);
-        }
-      }
       const passCanvas = ensureOffscreenCanvas(
         activePassCanvasRef,
         mainCanvas.width,
@@ -628,24 +664,32 @@ export function CanvasStage() {
       }
       isAreaEraserDraggingRef.current = true;
 
-      if (hasCommittedPenRef.current && committedPenCanvasRef.current) {
-        const wPen = ensureOffscreenCanvas(
-          workingPenCanvasRef,
-          mainCanvas.width,
-          mainCanvas.height
-        );
-        clearOffscreen(wPen);
-        wPen.getContext('2d')?.drawImage(committedPenCanvasRef.current, 0, 0);
-      }
-
-      if (hasCommittedHighlighterRef.current && committedHighlighterCanvasRef.current) {
-        const wHl = ensureOffscreenCanvas(
-          workingHighlighterCanvasRef,
-          mainCanvas.width,
-          mainCanvas.height
-        );
-        clearOffscreen(wHl);
-        wHl.getContext('2d')?.drawImage(committedHighlighterCanvasRef.current, 0, 0);
+      const runs = layerRunsRef.current;
+      let inkIdx = 0;
+      for (let r = 0; r < runs.length; r++) {
+        const run = runs[r];
+        if (run.kind !== 'ink') continue;
+        if (run.penCanvas) {
+          const wPen = ensurePooledCanvas(
+            workingEraserPenPoolRef.current,
+            inkIdx,
+            mainCanvas.width,
+            mainCanvas.height
+          );
+          clearOffscreen(wPen);
+          wPen.getContext('2d')?.drawImage(run.penCanvas, 0, 0);
+        }
+        if (run.hlCanvas) {
+          const wHl = ensurePooledCanvas(
+            workingEraserHlPoolRef.current,
+            inkIdx,
+            mainCanvas.width,
+            mainCanvas.height
+          );
+          clearOffscreen(wHl);
+          wHl.getContext('2d')?.drawImage(run.hlCanvas, 0, 0);
+        }
+        inkIdx++;
       }
     },
 
@@ -665,14 +709,21 @@ export function CanvasStage() {
         eCtx.restore();
       };
 
-      if (hasCommittedPenRef.current) eraseOnCanvas(workingPenCanvasRef.current);
-      if (hasCommittedHighlighterRef.current) eraseOnCanvas(workingHighlighterCanvasRef.current);
+      const runs = layerRunsRef.current;
+      let inkIdx = 0;
+      for (let r = 0; r < runs.length; r++) {
+        const run = runs[r];
+        if (run.kind !== 'ink') continue;
+        if (run.penCanvas) eraseOnCanvas(workingEraserPenPoolRef.current[inkIdx] ?? null);
+        if (run.hlCanvas) eraseOnCanvas(workingEraserHlPoolRef.current[inkIdx] ?? null);
+        inkIdx++;
+      }
     },
 
     endAreaEraserDrag: () => {
       isAreaEraserDraggingRef.current = false;
-      clearOffscreen(workingPenCanvasRef.current);
-      clearOffscreen(workingHighlighterCanvasRef.current);
+      for (const c of workingEraserPenPoolRef.current) clearOffscreen(c);
+      for (const c of workingEraserHlPoolRef.current) clearOffscreen(c);
     },
 
     requestRender: scheduleRender,

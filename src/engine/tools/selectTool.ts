@@ -6,6 +6,7 @@ import {
   type Bounds,
   type CameraState,
   type CanvasElement,
+  type EraserElement,
   type Point2D,
 } from '../types';
 import type { ToolContext, ToolHandler, ToolInputPoint } from './types';
@@ -95,32 +96,33 @@ export class SelectTool implements ToolHandler {
     camera: CameraState
   ): CanvasElement | null {
     const threshold = 8 / camera.zoom;
+    const activeErasers: EraserElement[] = [];
 
-    // 1. Check non-ink object layer (excluding background A4 frames)
+    // 1. Check all non-frame elements in exact z-order (newest -> oldest)
+    //    while respecting later 'eraser' masks for underlying ink strokes.
     for (let i = elements.length - 1; i >= 0; i--) {
       const el = elements[i];
-      if (isInkLayerElement(el) || el.type === 'frame') continue;
-      if (elementRegistry.hitTest(el, worldPt, threshold)) {
-        return el;
-      }
-    }
-
-    // 2. Check ink layer newest -> oldest, respecting later 'eraser' masks
-    for (let i = elements.length - 1; i >= 0; i--) {
-      const el = elements[i];
-      if (!isInkLayerElement(el)) continue;
+      if (el.type === 'frame') continue;
       if (el.type === 'eraser') {
-        if (isPointCoveredByEraser(el, worldPt)) {
-          return null;
-        }
+        activeErasers.push(el);
         continue;
       }
+      if (isInkLayerElement(el)) {
+        let erased = false;
+        for (let k = 0; k < activeErasers.length; k++) {
+          if (isPointCoveredByEraser(activeErasers[k], worldPt)) {
+            erased = true;
+            break;
+          }
+        }
+        if (erased) continue;
+      }
       if (elementRegistry.hitTest(el, worldPt, threshold)) {
         return el;
       }
     }
 
-    // 3. Check background A4 frames last (borders / header pill)
+    // 2. Check background A4 frames last (borders / header pill)
     for (let i = elements.length - 1; i >= 0; i--) {
       const el = elements[i];
       if (el.type !== 'frame') continue;

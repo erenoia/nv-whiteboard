@@ -363,6 +363,12 @@ export const en = {
     emptyBoard: 'Draw something first to export an image.',
     importError: 'Could not read .vn.gz file. Please check the file format.',
   },
+  pwaUpdate: {
+    available: 'App update available',
+    updateNow: 'Update Now',
+    updating: 'Updating...',
+    dismiss: 'Dismiss update notification',
+  },
   aria: {
     canvas: 'Interactive whiteboard canvas',
     toolbar: 'Whiteboard tools',

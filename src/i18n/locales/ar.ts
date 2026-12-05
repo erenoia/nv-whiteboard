@@ -225,6 +225,12 @@ export const ar = {
     accountMenu: 'قائمة حساب Google',
     syncError: 'توقفت مزامنة Drive — التغييرات محفوظة محلياً بأمان.',
   },
+  pwaUpdate: {
+    available: 'يتوفر تحديث جديد للتطبيق',
+    updateNow: 'تحديث الآن',
+    updating: 'جاري التحديث...',
+    dismiss: 'إغلاق الإشعار',
+  },
   privacy: {
     linkLabel: 'سياسة الخصوصية',
     title: 'سياسة الخصوصية',

@@ -8,6 +8,7 @@ import { FrameNavigator } from './components/FrameNavigator';
 import { GalleryView } from './components/GalleryView';
 import { InlineTextEditor } from './components/InlineTextEditor';
 import { PrivacyView } from './components/PrivacyView';
+import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 import { SelectionContextBar } from './components/SelectionContextBar';
 import { TopControls } from './components/TopControls';
 import { ZoomControls } from './components/ZoomControls';
@@ -83,6 +84,7 @@ export function App() {
     return (
       <main dir={dir} className="h-[100dvh] w-screen overflow-hidden">
         <GalleryView onOpenPrivacy={() => navigate('/privacy')} />
+        <PwaUpdateBanner />
       </main>
     );
   }
@@ -96,6 +98,7 @@ export function App() {
     >
       {/* Full-viewport infinite drawing canvas */}
       <CanvasStage />
+      <PwaUpdateBanner />
 
       {/* Zoom-synced inline text / sticky note editor */}
       <InlineTextEditor />

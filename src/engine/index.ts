@@ -37,6 +37,7 @@ export * from './protractorMath';
 export * from './rulerMath';
 export * from './shapeRecognizer';
 export * from './serializer';
+export * from './zOrder';
 export * from './stamps/stampCatalog';
 export {
   buildHighlighterPassPaths,

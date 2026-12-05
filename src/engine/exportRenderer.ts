@@ -2,10 +2,10 @@ import { jsPDF } from 'jspdf';
 import { getCanvasBackgroundColor } from './backgroundRenderer';
 import { buildHighlighterPassPaths } from './elements/highlighterElement';
 import { elementRegistry } from './registry';
+import { buildZOrderRuns } from './zOrder';
 import {
   HIGHLIGHTER_LAYER_MAX_ALPHA,
   HIGHLIGHTER_PASS_ALPHA,
-  isInkLayerElement,
   type Bounds,
   type CanvasElement,
   type FrameElement,
@@ -52,130 +52,151 @@ function renderElementsToSurface(
 ): void {
   const darkMode = theme === 'dark';
 
-  let hasPen = false;
-  let hasHighlighter = false;
-  let hasNonInkObjects = false;
-  let hasFrames = false;
-  for (let i = 0; i < elements.length; i++) {
-    const el = elements[i];
-    if (el.type === 'stroke') hasPen = true;
-    else if (el.type === 'highlighter') hasHighlighter = true;
-    else if (el.type === 'frame') hasFrames = true;
-    else if (!isInkLayerElement(el)) hasNonInkObjects = true;
-  }
-
-  // Render A4 Frames softly behind all ink and content
-  if (includeFrames && hasFrames) {
-    targetCtx.save();
-    targetCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
+  // Render A4 Frames softly behind all ink and objects
+  if (includeFrames) {
+    let drewFrame = false;
     for (let i = 0; i < elements.length; i++) {
       const el = elements[i];
       if (el.type === 'frame') {
+        if (!drewFrame) {
+          targetCtx.save();
+          targetCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
+          drewFrame = true;
+        }
         elementRegistry.render(targetCtx, el, { zoom: scale, darkMode });
       }
     }
-    targetCtx.restore();
+    if (drewFrame) targetCtx.restore();
   }
 
+  const runs = buildZOrderRuns(elements);
   let penCanvas: HTMLCanvasElement | null = null;
-  if (hasPen) {
-    penCanvas = document.createElement('canvas');
-    penCanvas.width = widthPx;
-    penCanvas.height = heightPx;
-    const penCtx = penCanvas.getContext('2d');
-    if (penCtx) {
-      penCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
-      for (let i = 0; i < elements.length; i++) {
-        const el = elements[i];
-        if (el.type === 'stroke' || el.type === 'eraser') {
-          elementRegistry.render(penCtx, el, { zoom: scale, darkMode });
+  let hlCanvas: HTMLCanvasElement | null = null;
+  let passCanvas: HTMLCanvasElement | null = null;
+
+  for (let r = 0; r < runs.length; r++) {
+    const run = runs[r];
+    if (run.kind === 'objects') {
+      targetCtx.save();
+      targetCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
+      for (let i = 0; i < run.elements.length; i++) {
+        elementRegistry.render(targetCtx, run.elements[i], { zoom: scale, darkMode });
+      }
+      targetCtx.restore();
+      continue;
+    }
+
+    let hasPen = false;
+    let hasHl = false;
+    for (let i = 0; i < run.elements.length; i++) {
+      if (run.elements[i].type === 'stroke') hasPen = true;
+      else if (run.elements[i].type === 'highlighter') hasHl = true;
+    }
+
+    if (hasPen) {
+      if (!penCanvas) {
+        penCanvas = document.createElement('canvas');
+        penCanvas.width = widthPx;
+        penCanvas.height = heightPx;
+      }
+      const penCtx = penCanvas.getContext('2d');
+      if (penCtx) {
+        penCtx.setTransform(1, 0, 0, 1, 0, 0);
+        penCtx.clearRect(0, 0, widthPx, heightPx);
+        penCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
+        for (let i = 0; i < run.elements.length; i++) {
+          const el = run.elements[i];
+          if (el.type === 'stroke' || el.type === 'eraser') {
+            elementRegistry.render(penCtx, el, { zoom: scale, darkMode });
+          }
+        }
+        for (let i = 0; i < run.laterErasers.length; i++) {
+          elementRegistry.render(penCtx, run.laterErasers[i], { zoom: scale, darkMode });
         }
       }
     }
-  }
 
-  let hlCanvas: HTMLCanvasElement | null = null;
-  if (hasHighlighter) {
-    hlCanvas = document.createElement('canvas');
-    hlCanvas.width = widthPx;
-    hlCanvas.height = heightPx;
-    const passCanvas = document.createElement('canvas');
-    passCanvas.width = widthPx;
-    passCanvas.height = heightPx;
+    if (hasHl) {
+      if (!hlCanvas) {
+        hlCanvas = document.createElement('canvas');
+        hlCanvas.width = widthPx;
+        hlCanvas.height = heightPx;
+      }
+      if (!passCanvas) {
+        passCanvas = document.createElement('canvas');
+        passCanvas.width = widthPx;
+        passCanvas.height = heightPx;
+      }
+      const hlCtx = hlCanvas.getContext('2d');
+      const passCtx = passCanvas.getContext('2d');
+      if (hlCtx && passCtx) {
+        hlCtx.setTransform(1, 0, 0, 1, 0, 0);
+        hlCtx.clearRect(0, 0, widthPx, heightPx);
+        for (let i = 0; i < run.elements.length; i++) {
+          const el = run.elements[i];
+          if (el.type === 'highlighter') {
+            const passPaths = buildHighlighterPassPaths(el);
+            for (let p = 0; p < passPaths.length; p++) {
+              passCtx.setTransform(1, 0, 0, 1, 0, 0);
+              passCtx.clearRect(0, 0, widthPx, heightPx);
+              passCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
+              passCtx.globalCompositeOperation = 'source-over';
+              passCtx.globalAlpha = 1;
+              passCtx.fillStyle = el.color;
+              passCtx.fill(passPaths[p], 'nonzero');
 
-    const hlCtx = hlCanvas.getContext('2d');
-    const passCtx = passCanvas.getContext('2d');
-
-    if (hlCtx && passCtx) {
-      for (let i = 0; i < elements.length; i++) {
-        const el = elements[i];
-        if (el.type === 'highlighter') {
-          const passPaths = buildHighlighterPassPaths(el);
-          for (let p = 0; p < passPaths.length; p++) {
-            passCtx.setTransform(1, 0, 0, 1, 0, 0);
-            passCtx.clearRect(0, 0, widthPx, heightPx);
-            passCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
-            passCtx.globalCompositeOperation = 'source-over';
-            passCtx.globalAlpha = 1;
-            passCtx.fillStyle = el.color;
-            passCtx.fill(passPaths[p], 'nonzero');
-
+              hlCtx.save();
+              hlCtx.setTransform(1, 0, 0, 1, 0, 0);
+              hlCtx.globalCompositeOperation = 'source-over';
+              hlCtx.globalAlpha = HIGHLIGHTER_PASS_ALPHA;
+              hlCtx.drawImage(passCanvas, 0, 0);
+              hlCtx.restore();
+            }
+          } else if (el.type === 'eraser') {
             hlCtx.save();
-            hlCtx.setTransform(1, 0, 0, 1, 0, 0);
-            hlCtx.globalCompositeOperation = 'source-over';
-            hlCtx.globalAlpha = HIGHLIGHTER_PASS_ALPHA;
-            hlCtx.drawImage(passCanvas, 0, 0);
+            hlCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
+            elementRegistry.render(hlCtx, el, { zoom: scale, darkMode });
             hlCtx.restore();
           }
-        } else if (el.type === 'eraser') {
+        }
+        if (run.laterErasers.length > 0) {
           hlCtx.save();
           hlCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
-          elementRegistry.render(hlCtx, el, { zoom: scale, darkMode });
+          for (let i = 0; i < run.laterErasers.length; i++) {
+            elementRegistry.render(hlCtx, run.laterErasers[i], { zoom: scale, darkMode });
+          }
           hlCtx.restore();
         }
       }
     }
-  }
 
-  const drawPen = () => {
-    if (!penCanvas) return;
-    targetCtx.save();
-    targetCtx.setTransform(1, 0, 0, 1, 0, 0);
-    targetCtx.globalCompositeOperation = 'source-over';
-    targetCtx.globalAlpha = 1;
-    targetCtx.drawImage(penCanvas, 0, 0);
-    targetCtx.restore();
-  };
+    const drawPen = () => {
+      if (!hasPen || !penCanvas) return;
+      targetCtx.save();
+      targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+      targetCtx.globalCompositeOperation = 'source-over';
+      targetCtx.globalAlpha = 1;
+      targetCtx.drawImage(penCanvas, 0, 0);
+      targetCtx.restore();
+    };
 
-  const drawHl = () => {
-    if (!hlCanvas) return;
-    targetCtx.save();
-    targetCtx.setTransform(1, 0, 0, 1, 0, 0);
-    targetCtx.globalCompositeOperation = darkMode ? 'source-over' : 'multiply';
-    targetCtx.globalAlpha = HIGHLIGHTER_LAYER_MAX_ALPHA;
-    targetCtx.drawImage(hlCanvas, 0, 0);
-    targetCtx.restore();
-  };
+    const drawHl = () => {
+      if (!hasHl || !hlCanvas) return;
+      targetCtx.save();
+      targetCtx.setTransform(1, 0, 0, 1, 0, 0);
+      targetCtx.globalCompositeOperation = darkMode ? 'source-over' : 'multiply';
+      targetCtx.globalAlpha = HIGHLIGHTER_LAYER_MAX_ALPHA;
+      targetCtx.drawImage(hlCanvas, 0, 0);
+      targetCtx.restore();
+    };
 
-  if (darkMode) {
-    drawHl();
-    drawPen();
-  } else {
-    drawPen();
-    drawHl();
-  }
-
-  // Dedicated Non-Ink Object Layer (isolated from `destination-out` ink erasing)
-  if (hasNonInkObjects) {
-    targetCtx.save();
-    targetCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
-    for (let i = 0; i < elements.length; i++) {
-      const el = elements[i];
-      if (!isInkLayerElement(el) && el.type !== 'frame') {
-        elementRegistry.render(targetCtx, el, { zoom: scale, darkMode });
-      }
+    if (darkMode) {
+      drawHl();
+      drawPen();
+    } else {
+      drawPen();
+      drawHl();
     }
-    targetCtx.restore();
   }
 }
 

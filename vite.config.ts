@@ -8,9 +8,10 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'logo-mark.png'],
       manifest: {
+        id: '/',
         name: 'NV Whiteboard',
         short_name: 'NV Whiteboard',
         description: 'Lightweight, offline-first infinite canvas whiteboard',
@@ -41,7 +42,6 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        skipWaiting: true,
       },
     }),
   ],

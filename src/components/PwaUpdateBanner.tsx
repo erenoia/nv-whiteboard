@@ -19,6 +19,10 @@ export function PwaUpdateBanner() {
   useEffect(() => {
     let intervalId: number | null = null;
     let regRef: ServiceWorkerRegistration | undefined;
+    const hadControllerAtBoot =
+      typeof navigator !== 'undefined' &&
+      'serviceWorker' in navigator &&
+      Boolean(navigator.serviceWorker.controller);
 
     const triggerCheck = () => {
       if (navigator.onLine && regRef) {
@@ -26,18 +30,21 @@ export function PwaUpdateBanner() {
       }
     };
 
+    const showPrompt = () => {
+      setNeedRefresh(true);
+      setDismissed(false);
+    };
+
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
-        setNeedRefresh(true);
-        setDismissed(false);
+        showPrompt();
       },
       onRegisteredSW(_swUrl, registration) {
         regRef = registration;
         if (!registration) return;
         if (registration.waiting) {
-          setNeedRefresh(true);
-          setDismissed(false);
+          showPrompt();
         }
         intervalId = window.setInterval(triggerCheck, UPDATE_CHECK_INTERVAL_MS);
       },
@@ -45,14 +52,26 @@ export function PwaUpdateBanner() {
 
     updateSwRef.current = updateSW;
 
+    const onControllerChange = () => {
+      if (hadControllerAtBoot) {
+        showPrompt();
+      }
+    };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') triggerCheck();
     };
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    }
     window.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', triggerCheck);
 
     return () => {
       if (intervalId !== null) window.clearInterval(intervalId);
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      }
       window.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', triggerCheck);
     };
@@ -73,7 +92,7 @@ export function PwaUpdateBanner() {
       }
       await updateSwRef.current?.(true);
     } finally {
-      window.setTimeout(() => window.location.reload(), 900);
+      window.location.reload();
     }
   };
 

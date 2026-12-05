@@ -2,7 +2,7 @@
 
 **NV Whiteboard** is a fast, offline-first infinite canvas whiteboard built with React, TypeScript, Tailwind CSS, Zustand, HTML5 Canvas, KaTeX, and an integrated multilingual **AI Study Assistant** (`General`, `Math`, `Physics`, `Science`).
 
-Live App: https://nvn-whiteboard.vercel.app
+Live App: https://nv-whiteboard.vercel.app
 
 ## Highlights
 - **Infinite Pan & Zoom Canvas:** Smooth 2D drawing engine with pressure-friendly pen strokes, highlighter, smart shapes, arrows, sticky notes, laser pointer, text formatting, templates, and Ruled / Cornell / Dot / Graph / Isometric grids.

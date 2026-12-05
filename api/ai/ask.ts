@@ -292,7 +292,7 @@ async function attemptUpstreamRequest(params: {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
-        'HTTP-Referer': 'https://nvn-whiteboard.vercel.app',
+        'HTTP-Referer': 'https://nv-whiteboard.vercel.app',
         'X-Title': 'NV Whiteboard',
       },
       body: JSON.stringify({

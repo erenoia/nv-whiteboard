@@ -229,6 +229,7 @@ export const en = {
     size: 'Stroke size',
     opacity: 'Opacity',
     pxUnit: '{n}px',
+    levelUnit: '{n} / 10',
     percentUnit: '{n}%',
     colorNames: {
       black: 'Black',

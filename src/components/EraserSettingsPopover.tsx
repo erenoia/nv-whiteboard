@@ -2,6 +2,7 @@ import { CircleDashed, Scissors } from 'lucide-react';
 import type { EraserMode } from '../engine';
 import { useTranslation } from '../i18n';
 import { MAX_ERASER_SIZE, MIN_ERASER_SIZE } from '../store/whiteboardStore';
+import { levelToPx, pxToLevel, SIZE_PRESET_LEVELS } from '../utils/sizeScale';
 
 interface EraserSettingsPopoverProps {
   mode: EraserMode;
@@ -19,6 +20,7 @@ export function EraserSettingsPopover({
   onSizeChange,
 }: EraserSettingsPopoverProps) {
   const { t, format } = useTranslation();
+  const sizeLevel = pxToLevel(size, MIN_ERASER_SIZE, MAX_ERASER_SIZE);
   const previewDiameter = Math.max(8, Math.min(36, size * 0.45));
 
   const modeOption = (
@@ -98,8 +100,47 @@ export function EraserSettingsPopover({
                 {t.eraserSettings.size}
               </span>
               <span className="font-mono text-[11px] font-medium">
-                {format(t.inkSettings.pxUnit, { n: Math.round(size) })}
+                {format(t.inkSettings.levelUnit, { n: sizeLevel })}
               </span>
+            </div>
+
+            <div className="mb-2 grid grid-cols-5 gap-1">
+              {SIZE_PRESET_LEVELS.map((lvl) => {
+                const active = Math.abs(sizeLevel - lvl) < 0.26;
+                const dotPx = 4 + ((lvl - 1) / 9) * 10;
+                return (
+                  <button
+                    key={lvl}
+                    type="button"
+                    aria-label={`${t.eraserSettings.size} ${lvl}`}
+                    aria-pressed={active}
+                    onClick={() =>
+                      onSizeChange(levelToPx(lvl, MIN_ERASER_SIZE, MAX_ERASER_SIZE))
+                    }
+                    className={`flex h-9 flex-col items-center justify-center gap-0.5 rounded-lg border text-[10px] font-semibold transition-colors ${
+                      active
+                        ? darkMode
+                          ? 'border-blue-500/60 bg-blue-500/20 text-blue-300'
+                          : 'border-blue-500/50 bg-blue-50 text-blue-700'
+                        : darkMode
+                          ? 'border-zinc-800 bg-zinc-800/50 text-zinc-300 hover:bg-zinc-800'
+                          : 'border-zinc-200/80 bg-zinc-50 text-zinc-700 hover:bg-zinc-100'
+                    }`}
+                  >
+                    <span className="flex h-3.5 items-center justify-center">
+                      <span
+                        className={`rounded-full border ${
+                          darkMode
+                            ? 'border-zinc-300 bg-white/15'
+                            : 'border-zinc-600 bg-zinc-900/10'
+                        }`}
+                        style={{ width: dotPx, height: dotPx }}
+                      />
+                    </span>
+                    <span>{lvl}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex items-center gap-2.5">
@@ -122,12 +163,14 @@ export function EraserSettingsPopover({
               </div>
               <input
                 type="range"
-                min={MIN_ERASER_SIZE}
-                max={MAX_ERASER_SIZE}
-                step={1}
-                value={size}
+                min={1}
+                max={10}
+                step={0.5}
+                value={sizeLevel}
                 aria-label={t.eraserSettings.size}
-                onChange={(e) => onSizeChange(Number(e.target.value))}
+                onChange={(e) =>
+                  onSizeChange(levelToPx(Number(e.target.value), MIN_ERASER_SIZE, MAX_ERASER_SIZE))
+                }
                 className={`nvn-slider flex-1 ${darkMode ? 'bg-zinc-700' : 'bg-zinc-200'}`}
               />
             </div>

@@ -602,7 +602,7 @@ interface WhiteboardState {
   insertPdfPage: (pageNumber: number, worldCenter?: Point2D) => Promise<void>;
   insertCalculatorText: (text: string) => void;
   insertFormulaToBoard: (latex: string) => void;
-  insertAiSolutionToBoard: (markdownText: string) => void;
+  insertAiSolutionToBoard: (markdownText: string, mode?: 'all' | 'formulas-only') => void;
   insertGraphToBoard: (
     expressions: GraphCurveSpec[],
     domain: [number, number],
@@ -1424,8 +1424,12 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
       set({ activeTool: 'select', selectedIds: [el.id], openPopover: null });
     },
 
-    insertAiSolutionToBoard: (markdownText) => {
-      const blocks = parseAiSolutionBlocks(markdownText);
+    insertAiSolutionToBoard: (markdownText, mode = 'all') => {
+      const parsedBlocks = parseAiSolutionBlocks(markdownText);
+      const blocks =
+        mode === 'formulas-only'
+          ? parsedBlocks.filter((b) => b.kind === 'formula')
+          : parsedBlocks;
       if (blocks.length === 0) return;
 
       if (blocks.length === 1 && blocks[0].kind === 'formula') {

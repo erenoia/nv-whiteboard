@@ -8,10 +8,15 @@ import {
   Crop,
   History,
   Loader2,
+  Maximize2,
+  Minimize2,
   PlusCircle,
+  RotateCcw,
   Send,
   ShieldAlert,
+  Sigma,
   Sparkles,
+  Square,
   SquarePen,
   Trash2,
   WifiOff,
@@ -32,7 +37,7 @@ import {
 } from '../storage/aiHistoryDb';
 import { useWhiteboardStore, type AiSubject } from '../store/whiteboardStore';
 import { captureAutoBoardSnapshotBase64, extractBoardContext } from '../utils/boardContext';
-import { processSuperscriptInputChange } from '../utils/mathFormat';
+import { parseAiSolutionBlocks, processSuperscriptInputChange } from '../utils/mathFormat';
 
 const LazyRichMathMessage = lazy(() => import('./ai/RichMathMessage'));
 
@@ -122,10 +127,16 @@ export function AiAssistantDrawer() {
   const [promptSupMode, setPromptSupMode] = useState(false);
   const promptInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [loading, setLoading] = useState(false);
+  const [elapsedSecLive, setElapsedSecLive] = useState(0);
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const [streamingSubject, setStreamingSubject] = useState<AiSubject | null>(null);
   const [errorBySubject, setErrorBySubject] = useState<Partial<Record<AiSubject, string | null>>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [minimized, setMinimized] = useState(false);
+  const [drawerWidth, setDrawerWidth] = useState(410);
+  const resizeDragRef = useRef<{ startX: number; startW: number } | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const lastRequestRef = useRef<{ prompt: string; subject: AiSubject } | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const messagesRef = useRef(messagesBySubject);
   const sessionIdsRef = useRef<Record<AiSubject, string>>({
@@ -345,8 +356,16 @@ export function AiAssistantDrawer() {
     if (!trimmed && !aiSnippedImage) return;
 
     const targetSubject = aiSubject;
+    setMinimized(false);
     setShowHistory(false);
     setSubjectError(targetSubject, null);
+    lastRequestRef.current = { prompt: trimmed || t.ai.snipArea, subject: targetSubject };
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setElapsedSecLive(0);
+    const elapsedTimer = window.setInterval(() => {
+      setElapsedSecLive((prev) => Number((prev + 0.2).toFixed(1)));
+    }, 200);
     const userMsg: ChatMessage = {
       id: `${Date.now()}-u`,
       role: 'user',
@@ -423,6 +442,7 @@ export function AiAssistantDrawer() {
 
         const res = await fetch(`${directBase}/chat/completions`, {
           method: 'POST',
+          signal: controller.signal,
           headers: directHeaders,
           body: JSON.stringify({
             model: directModel,
@@ -518,6 +538,7 @@ export function AiAssistantDrawer() {
 
         const res = await fetch('/api/ai/ask', {
           method: 'POST',
+          signal: controller.signal,
           headers,
           body: JSON.stringify({
             prompt: trimmed,
@@ -622,20 +643,41 @@ export function AiAssistantDrawer() {
           }
         }
       }
-    } catch {
-      setSubjectError(
-        targetSubject,
-        isLocalMode
-          ? 'Could not reach local model. Ensure Ollama/LM Studio is running (with OLLAMA_ORIGINS=*).'
-          : 'Network error reaching AI service.'
-      );
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        setSubjectError(targetSubject, t.ai.cancelledHint);
+      } else {
+        setSubjectError(
+          targetSubject,
+          isLocalMode
+            ? 'Could not reach local model. Ensure Ollama/LM Studio is running (with OLLAMA_ORIGINS=*).'
+            : 'Network error reaching AI service.'
+        );
+      }
     } finally {
+      window.clearInterval(elapsedTimer);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
       persistSubjectThread(targetSubject, messagesRef.current[targetSubject]);
       setLoading(false);
       setStreamingId(null);
       setStreamingSubject(null);
       scrollToBottom();
     }
+  };
+
+  const handleStopRequest = () => {
+    abortControllerRef.current?.abort();
+  };
+
+  const handleRetryLast = () => {
+    const last = lastRequestRef.current;
+    if (!last || loading) return;
+    if (last.subject !== aiSubject) {
+      setAiSubject(last.subject);
+    }
+    void handleSend(last.prompt);
   };
 
   const handleCopy = async (id: string, text: string) => {
@@ -648,10 +690,10 @@ export function AiAssistantDrawer() {
     }
   };
 
-  const handleInsertReply = (text: string) => {
+  const handleInsertReply = (text: string, mode: 'all' | 'formulas-only' = 'all') => {
     const trimmed = text.trim();
     if (!trimmed) return;
-    insertAiSolutionToBoard(trimmed);
+    insertAiSolutionToBoard(trimmed, mode);
   };
 
   const subjectOptions: Array<{ id: AiSubject; label: string }> = [
@@ -664,21 +706,67 @@ export function AiAssistantDrawer() {
   const hasVisibleStreamingContent =
     streamingId !== null && messages.some((m) => m.id === streamingId && m.text.length > 0);
 
+  const startDrawerResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    resizeDragRef.current = { startX: e.clientX, startW: drawerWidth };
+  };
+
+  const moveDrawerResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizeDragRef.current) return;
+    const isRtl = document.documentElement.dir === 'rtl';
+    const delta = isRtl
+      ? e.clientX - resizeDragRef.current.startX
+      : resizeDragRef.current.startX - e.clientX;
+    setDrawerWidth(Math.max(300, Math.min(620, Math.round(resizeDragRef.current.startW + delta))));
+  };
+
+  const endDrawerResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizeDragRef.current) return;
+    resizeDragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+  };
+
   return (
     <aside
       style={{
-        top: 'max(4rem, calc(env(safe-area-inset-top) + 3.25rem))',
+        ...(minimized
+          ? {}
+          : { top: 'max(4rem, calc(env(safe-area-inset-top) + 3.25rem))', width: `min(${drawerWidth}px, calc(100vw - 1.5rem))` }),
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`pointer-events-auto fixed inset-e-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.75rem)] z-30 flex w-[350px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:inset-e-[calc(max(0.75rem,env(safe-area-inset-right))+3.5rem)] sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.75rem)] sm:w-[410px] ${
+      className={`pointer-events-auto fixed inset-e-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.75rem)] z-30 flex flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:inset-e-[calc(max(0.75rem,env(safe-area-inset-right))+3.5rem)] sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.75rem)] ${
+        minimized ? 'w-auto min-w-[230px]' : ''
+      } ${
         darkMode
           ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
           : 'border-zinc-200/90 bg-white/95 text-zinc-800'
       }`}
     >
+      {!minimized && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Drag to resize"
+          onPointerDown={startDrawerResize}
+          onPointerMove={moveDrawerResize}
+          onPointerUp={endDrawerResize}
+          onPointerCancel={endDrawerResize}
+          className="absolute inset-y-4 inset-s-0 hidden w-2 cursor-ew-resize rounded-s-2xl hover:bg-blue-500/20 sm:block"
+        />
+      )}
+
       {/* Header */}
       <div
-        className={`flex items-center justify-between gap-2 border-b px-3.5 py-2.5 ${
+        className={`flex items-center justify-between gap-2 px-3.5 py-2.5 ${
+          minimized ? '' : 'border-b'
+        } ${
           darkMode ? 'border-zinc-800' : 'border-zinc-200/80'
         }`}
       >
@@ -736,6 +824,24 @@ export function AiAssistantDrawer() {
           )}
           <button
             type="button"
+            title={minimized ? t.ai.expandPanel : t.ai.minimizePanel}
+            aria-label={minimized ? t.ai.expandPanel : t.ai.minimizePanel}
+            onClick={() => setMinimized((prev) => !prev)}
+            className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+              darkMode
+                ? 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
+                : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
+            }`}
+          >
+            {minimized ? (
+              <Maximize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Minimize2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
             aria-label="Close AI assistant"
             onClick={() => setAiPanelOpen(false)}
             className={`flex h-7 w-7 items-center justify-center rounded-full ${
@@ -748,6 +854,9 @@ export function AiAssistantDrawer() {
           </button>
         </div>
       </div>
+
+      {!minimized && (
+        <>
 
       {/* Subject Mode Selector & Board Context Indicator */}
       {!showHistory && (
@@ -1018,9 +1127,24 @@ export function AiAssistantDrawer() {
                       )}
                     </button>
 
+                    {parseAiSolutionBlocks(msg.text).some((b) => b.kind === 'formula') && (
+                      <button
+                        type="button"
+                        onClick={() => handleInsertReply(msg.text, 'formulas-only')}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-medium transition-colors ${
+                          darkMode
+                            ? 'bg-zinc-700/60 text-zinc-200 hover:bg-zinc-700'
+                            : 'bg-zinc-200/70 text-zinc-700 hover:bg-zinc-200'
+                        }`}
+                      >
+                        <Sigma className="h-3 w-3" />
+                        <span>{t.ai.insertFormulasOnly}</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
-                      onClick={() => handleInsertReply(msg.text)}
+                      onClick={() => handleInsertReply(msg.text, 'all')}
                       className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors ${
                         darkMode
                           ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500/30'
@@ -1037,16 +1161,38 @@ export function AiAssistantDrawer() {
           ))
         )}
 
-        {loading && streamingSubject === aiSubject && !hasVisibleStreamingContent && (
-          <div className="flex items-center gap-2 px-2 text-xs opacity-70">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
-            <span>{t.ai.thinking}</span>
+        {loading && streamingSubject === aiSubject && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/5 px-2.5 py-1.5 text-xs">
+            <div className="flex items-center gap-2 opacity-80">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-500" />
+              <span>
+                {hasVisibleStreamingContent ? 'Streaming' : t.ai.thinking} ({elapsedSecLive.toFixed(1)}s)
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleStopRequest}
+              className="inline-flex items-center gap-1 rounded-lg bg-red-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-red-500 hover:bg-red-500/25"
+            >
+              <Square className="h-2.5 w-2.5 fill-current" />
+              <span>{t.ai.stopRequest}</span>
+            </button>
           </div>
         )}
 
         {errorMsg && (
-          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-500">
-            {errorMsg}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-500">
+            <span className="flex-1">{errorMsg}</span>
+            {lastRequestRef.current && (
+              <button
+                type="button"
+                onClick={handleRetryLast}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-500/15 px-2 py-1 text-[10.5px] font-semibold text-red-600 hover:bg-red-500/25 dark:text-red-300"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>{t.ai.retryRequest}</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1179,6 +1325,8 @@ export function AiAssistantDrawer() {
           </button>
         </div>
       </div>
+        </>
+      )}
         </>
       )}
     </aside>

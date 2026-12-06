@@ -2,9 +2,9 @@ import { elementRegistry } from './registry';
 import type { Bounds, CanvasElement, Point2D, PointTuple } from './types';
 
 const MIN_SEGMENT_LEN = 6;
-const MIN_REVERSALS = 4;
-const REVERSAL_DOT_THRESHOLD = -0.35;
-const MIN_PATH_TO_DIAG_RATIO = 2.6;
+const MIN_REVERSALS = 3;
+const REVERSAL_DOT_THRESHOLD = -0.25;
+const MIN_PATH_TO_DIAG_RATIO = 1.65;
 
 /**
  * Detects whether a finished pen stroke is a back-and-forth scribble gesture

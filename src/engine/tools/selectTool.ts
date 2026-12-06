@@ -1,5 +1,6 @@
 import { isPointCoveredByEraser } from '../elements/eraserElement';
 import { boundsIntersect, worldToScreen } from '../math';
+import { resolveBoundConnectors } from '../connectors';
 import { hitTestChecklistCheckbox } from '../elements/checklistElement';
 import { elementRegistry } from '../registry';
 import {
@@ -284,8 +285,9 @@ export class SelectTool implements ToolHandler {
               scaleY: 1,
             })
       );
+      const bound = resolveBoundConnectors(transformed, ctx.getElements());
       this.previewTransformed = transformed;
-      ctx.setPreviewTransformElements(transformed);
+      ctx.setPreviewTransformElements([...transformed, ...bound]);
       ctx.requestRender();
       return;
     }
@@ -323,8 +325,9 @@ export class SelectTool implements ToolHandler {
               scaleY,
             })
       );
+      const bound = resolveBoundConnectors(transformed, ctx.getElements());
       this.previewTransformed = transformed;
-      ctx.setPreviewTransformElements(transformed);
+      ctx.setPreviewTransformElements([...transformed, ...bound]);
       ctx.requestRender();
     }
   }

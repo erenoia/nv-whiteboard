@@ -40,10 +40,46 @@ function getPenStrokeOptions(element: StrokeElement): StrokeOptions {
   };
 }
 
+function isDotStroke(points: readonly PointTuple[], size: number): boolean {
+  if (points.length === 0) return false;
+  if (points.length === 1) return true;
+  const [x0, y0] = points[0];
+  const maxSpan = Math.max(2, size * 0.28);
+  const maxSpanSq = maxSpan * maxSpan;
+  for (let i = 1; i < points.length; i++) {
+    const dx = points[i][0] - x0;
+    const dy = points[i][1] - y0;
+    if (dx * dx + dy * dy > maxSpanSq) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Convert perfect-freehand outline polygon into a smooth closed Path2D for pens. */
 export function buildStrokePath(element: StrokeElement): Path2D {
-  const outline = getStroke(element.points, getPenStrokeOptions(element));
   const path = new Path2D();
+  if (element.points.length === 0) {
+    return path;
+  }
+
+  if (isDotStroke(element.points, element.size)) {
+    let sx = 0;
+    let sy = 0;
+    for (let i = 0; i < element.points.length; i++) {
+      sx += element.points[i][0];
+      sy += element.points[i][1];
+    }
+    const cx = sx / element.points.length;
+    const cy = sy / element.points.length;
+    const varied = hasVariedStylusPressure(element.points);
+    const pressureFactor = varied ? clamp(element.points[0][2] + 0.3, 0.45, 1.05) : 0.9;
+    const radius = Math.max(1, (element.size * pressureFactor) / 2);
+    path.arc(cx, cy, radius, 0, Math.PI * 2);
+    return path;
+  }
+
+  const outline = getStroke(element.points, getPenStrokeOptions(element));
 
   if (outline.length === 0) {
     return path;
@@ -51,7 +87,7 @@ export function buildStrokePath(element: StrokeElement): Path2D {
 
   if (outline.length === 1) {
     const [x, y] = outline[0];
-    path.arc(x, y, Math.max(1, element.size * 0.35), 0, Math.PI * 2);
+    path.arc(x, y, Math.max(1, element.size * 0.45), 0, Math.PI * 2);
     return path;
   }
 

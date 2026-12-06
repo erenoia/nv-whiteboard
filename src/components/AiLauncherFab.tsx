@@ -15,7 +15,7 @@ export function AiLauncherFab() {
       style={{
         right: 'max(0.75rem, env(safe-area-inset-right))',
       }}
-      className={`pointer-events-auto fixed bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-30 items-center sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.25rem)] ${
+      className={`pointer-events-auto fixed bottom-[calc(max(1rem,env(safe-area-inset-bottom))+7.15rem)] z-30 items-center xl:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.25rem)] ${
         aiPanelOpen ? 'hidden sm:flex' : 'flex'
       }`}
       onPointerDown={(e) => e.stopPropagation()}

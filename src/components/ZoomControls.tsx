@@ -22,10 +22,9 @@ export function ZoomControls() {
   return (
     <div
       style={{
-        bottom: 'max(1rem, env(safe-area-inset-bottom))',
         right: 'max(0.75rem, env(safe-area-inset-right))',
       }}
-      className="pointer-events-auto fixed z-20 hidden sm:flex"
+      className="pointer-events-auto fixed bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.15rem)] z-20 flex xl:bottom-[max(1rem,env(safe-area-inset-bottom))]"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div

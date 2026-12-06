@@ -105,6 +105,22 @@ export function exportBoardSvgString(
     }
 
     if (el.type === 'stroke') {
+      const color = resolveThemeColor(el.color, darkMode);
+      const pts = el.points;
+      const isDot =
+        pts.length === 1 ||
+        (pts.length > 1 &&
+          pts.every(
+            ([px, py]) =>
+              (px - pts[0][0]) ** 2 + (py - pts[0][1]) ** 2 <= Math.max(2, el.size * 0.28) ** 2
+          ));
+      if (isDot && pts.length > 0) {
+        const radius = Math.max(1, (el.size * 0.9) / 2);
+        lines.push(
+          `  <circle cx="${pts[0][0].toFixed(2)}" cy="${pts[0][1].toFixed(2)}" r="${radius.toFixed(2)}" fill="${escapeXml(color)}" fill-opacity="${el.opacity}" />`
+        );
+        continue;
+      }
       const outline = getStroke(el.points as number[][], {
         size: el.size,
         thinning: 0.45,
@@ -114,7 +130,6 @@ export function exportBoardSvgString(
       });
       const d = pointsToSvgPath(outline);
       if (d) {
-        const color = resolveThemeColor(el.color, darkMode);
         lines.push(
           `  <path d="${d}" fill="${escapeXml(color)}" fill-opacity="${el.opacity}" />`
         );

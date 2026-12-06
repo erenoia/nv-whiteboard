@@ -41,6 +41,6 @@ describe('Single-tap dot strokes', () => {
     };
 
     const svg = exportBoardSvgString([tinyDot], { theme: 'light' });
-    expect(svg).toContain('<circle cx="100.00" cy="100.00" r="0.49"');
+    expect(svg).toContain('<circle cx="100.00" cy="100.00" r="0.50"');
   });
 });

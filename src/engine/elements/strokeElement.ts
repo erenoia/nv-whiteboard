@@ -28,13 +28,14 @@ function hasVariedStylusPressure(points: readonly PointTuple[]): boolean {
 }
 
 function getPenStrokeOptions(element: StrokeElement): StrokeOptions {
+  const varied = hasVariedStylusPressure(element.points);
   return {
     size: element.size,
-    thinning: 0.55,
+    thinning: varied ? 0.55 : 0,
     smoothing: 0.5,
-    streamline: 0.5,
+    streamline: varied ? 0.5 : 0.25,
     easing: (t) => t,
-    simulatePressure: !hasVariedStylusPressure(element.points),
+    simulatePressure: false,
     start: { cap: true, taper: 0 },
     end: { cap: true, taper: 0 },
   };
@@ -73,7 +74,7 @@ export function buildStrokePath(element: StrokeElement): Path2D {
     const cx = sx / element.points.length;
     const cy = sy / element.points.length;
     const varied = hasVariedStylusPressure(element.points);
-    const pressureFactor = varied ? clamp(element.points[0][2] + 0.3, 0.45, 1.05) : 0.98;
+    const pressureFactor = varied ? clamp(element.points[0][2] + 0.3, 0.45, 1.05) : 1;
     const radius = Math.max(0.2, (element.size * pressureFactor) / 2);
     path.arc(cx, cy, radius, 0, Math.PI * 2);
     return path;
@@ -87,7 +88,7 @@ export function buildStrokePath(element: StrokeElement): Path2D {
 
   if (outline.length === 1) {
     const [x, y] = outline[0];
-    path.arc(x, y, Math.max(0.2, (element.size * 0.98) / 2), 0, Math.PI * 2);
+    path.arc(x, y, Math.max(0.2, element.size / 2), 0, Math.PI * 2);
     return path;
   }
 

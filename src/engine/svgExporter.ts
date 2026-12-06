@@ -113,17 +113,19 @@ export function exportBoardSvgString(
         (pts.length > 1 &&
           pts.every(([px, py]) => (px - pts[0][0]) ** 2 + (py - pts[0][1]) ** 2 <= dotTolSq));
       if (isDot && pts.length > 0) {
-        const radius = Math.max(0.2, (el.size * 0.98) / 2);
+        const radius = Math.max(0.2, el.size / 2);
         lines.push(
           `  <circle cx="${pts[0][0].toFixed(2)}" cy="${pts[0][1].toFixed(2)}" r="${radius.toFixed(2)}" fill="${escapeXml(color)}" fill-opacity="${el.opacity}" />`
         );
         continue;
       }
+      const hasVariedPressure =
+        pts.length >= 2 && pts.some((p) => Math.abs(p[2] - pts[0][2]) > 0.015);
       const outline = getStroke(el.points as number[][], {
         size: el.size,
-        thinning: 0.45,
-        smoothing: 0.55,
-        streamline: 0.5,
+        thinning: hasVariedPressure ? 0.55 : 0,
+        smoothing: 0.5,
+        streamline: hasVariedPressure ? 0.5 : 0.25,
         simulatePressure: false,
       });
       const d = pointsToSvgPath(outline);

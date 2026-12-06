@@ -153,7 +153,7 @@ export function App() {
         </button>
       ) : (
         <>
-          {/* Unified top HUD bar prevents left/right overlap on narrow & RTL viewports */}
+          {/* Unified top HUD bar wraps cleanly on <640px phones so right-edge controls never clip */}
           <div
             dir="ltr"
             style={{
@@ -161,7 +161,7 @@ export function App() {
               paddingLeft: 'max(0.875rem, env(safe-area-inset-left))',
               paddingRight: 'max(0.875rem, env(safe-area-inset-right))',
             }}
-            className="pointer-events-none fixed inset-x-0 z-30 flex items-center justify-between gap-2"
+            className="pointer-events-none fixed inset-x-0 z-30 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 sm:flex-nowrap"
           >
             <EditorHeader />
             <TopControls onOpenTips={() => setTipsOpen(true)} />

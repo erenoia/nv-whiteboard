@@ -145,6 +145,19 @@ export class SelectTool implements ToolHandler {
     return ctx.getElements().filter((el) => selectedSet.has(el.id));
   }
 
+  private setTransformPreviewAndHide(
+    transformed: readonly CanvasElement[],
+    ctx: ToolContext
+  ): void {
+    const allElements = ctx.getElements();
+    const bound = resolveBoundConnectors(transformed, allElements);
+    const preview = bound.length > 0 ? [...transformed, ...bound] : transformed;
+    const hidden = new Set(preview.filter((e) => !e.locked).map((e) => e.id));
+    ctx.setHiddenElementIds(hidden);
+    ctx.markCommittedDirty();
+    ctx.setPreviewTransformElements([...preview]);
+  }
+
   private beginTransformHide(selected: readonly CanvasElement[], ctx: ToolContext): void {
     const hidden = new Set(selected.filter((e) => !e.locked).map((e) => e.id));
     if (hidden.size > 0) {
@@ -203,17 +216,10 @@ export class SelectTool implements ToolHandler {
         ctx.getSelectedIds().includes(hit.id) ? [...ctx.getSelectedIds()] : [hit.id]
       );
 
-      if (isDoubleTap && !hit.locked && (hit.type === 'sticky-note' || hit.type === 'text' || hit.type === 'checklist')) {
-        this.mode = 'idle';
-        ctx.setSelectedIds([hit.id]);
-        ctx.setEditingElementId(hit.id);
-        ctx.requestRender();
-        return;
-      }
-
-      if (!isDoubleTap && hit.type === 'checklist' && !hit.locked) {
+      if (hit.type === 'checklist' && !hit.locked) {
         const itemIdx = hitTestChecklistCheckbox(hit, worldPt);
         if (itemIdx >= 0) {
+          this.lastTapId = null;
           const updated = {
             ...hit,
             items: hit.items.map((it, idx) => (idx === itemIdx ? { ...it, done: !it.done } : it)),
@@ -224,6 +230,14 @@ export class SelectTool implements ToolHandler {
           ctx.requestRender();
           return;
         }
+      }
+
+      if (isDoubleTap && !hit.locked && (hit.type === 'sticky-note' || hit.type === 'text' || hit.type === 'checklist')) {
+        this.mode = 'idle';
+        ctx.setSelectedIds([hit.id]);
+        ctx.setEditingElementId(hit.id);
+        ctx.requestRender();
+        return;
       }
 
       const activeSelection = ctx.getSelectedIds().includes(hit.id)
@@ -273,21 +287,32 @@ export class SelectTool implements ToolHandler {
     if (this.mode === 'move') {
       const dx = latest.worldX - this.startWorld[0];
       const dy = latest.worldY - this.startWorld[1];
-      const transformed = this.initialSelected.map((el) =>
-        el.locked
-          ? el
-          : elementRegistry.transform(el, {
-              dx,
-              dy,
-              originX: 0,
-              originY: 0,
-              scaleX: 1,
-              scaleY: 1,
-            })
-      );
-      const bound = resolveBoundConnectors(transformed, ctx.getElements());
+      const selectedIdSet = new Set(this.initialSelected.filter((e) => !e.locked).map((e) => e.id));
+      const transformed = this.initialSelected.map((el) => {
+        if (el.locked) return el;
+        let next = elementRegistry.transform(el, {
+          dx,
+          dy,
+          originX: 0,
+          originY: 0,
+          scaleX: 1,
+          scaleY: 1,
+        });
+        if (next.type === 'shape' && (next.shape === 'line' || next.shape === 'arrow')) {
+          const keepStart = Boolean(next.startBinding && selectedIdSet.has(next.startBinding.elementId));
+          const keepEnd = Boolean(next.endBinding && selectedIdSet.has(next.endBinding.elementId));
+          if ((next.startBinding && !keepStart) || (next.endBinding && !keepEnd)) {
+            next = {
+              ...next,
+              startBinding: keepStart ? next.startBinding : undefined,
+              endBinding: keepEnd ? next.endBinding : undefined,
+            };
+          }
+        }
+        return next;
+      });
       this.previewTransformed = transformed;
-      ctx.setPreviewTransformElements([...transformed, ...bound]);
+      this.setTransformPreviewAndHide(transformed, ctx);
       ctx.requestRender();
       return;
     }
@@ -325,9 +350,8 @@ export class SelectTool implements ToolHandler {
               scaleY,
             })
       );
-      const bound = resolveBoundConnectors(transformed, ctx.getElements());
       this.previewTransformed = transformed;
-      ctx.setPreviewTransformElements([...transformed, ...bound]);
+      this.setTransformPreviewAndHide(transformed, ctx);
       ctx.requestRender();
     }
   }

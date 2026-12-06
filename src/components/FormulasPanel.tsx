@@ -285,13 +285,14 @@ export function FormulasPanel() {
 
   return (
     <aside
+      data-canvas-ui="modal"
       style={{
         top: 'max(4rem, calc(env(safe-area-inset-top) + 3.25rem))',
         bottom: 'max(5.5rem, calc(env(safe-area-inset-bottom) + 4.5rem))',
         right: 'max(0.75rem, env(safe-area-inset-right))',
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`pointer-events-auto fixed z-30 flex w-[356px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:w-[430px] ${
+      className={`pointer-events-auto fixed z-40 flex w-[356px] max-w-[calc(100vw-1.5rem)] flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:w-[430px] ${
         darkMode
           ? 'border-zinc-700/80 bg-zinc-900/94 text-zinc-100'
           : 'border-zinc-200/90 bg-white/94 text-zinc-800'
@@ -537,14 +538,14 @@ export function FormulasPanel() {
           {/* Fuzzy Search */}
           <div className="px-3 pt-2.5 pb-1.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 opacity-45" />
+              <Search className="pointer-events-none absolute top-1/2 start-2.5 h-3.5 w-3.5 -translate-y-1/2 opacity-45" />
               <input
                 type="text"
                 dir="auto"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.formulas.searchPlaceholder}
-                className={`h-8 w-full rounded-xl border pr-7 pl-8 text-xs outline-none focus:ring-2 focus:ring-blue-500/40 ${
+                className={`h-8 w-full rounded-xl border pe-7 ps-8 text-xs outline-none focus:ring-2 focus:ring-blue-500/40 ${
                   darkMode
                     ? 'border-zinc-700 bg-zinc-800/80 text-zinc-100 placeholder:text-zinc-500'
                     : 'border-zinc-200 bg-zinc-50 text-zinc-800 placeholder:text-zinc-400'
@@ -554,7 +555,7 @@ export function FormulasPanel() {
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute top-1/2 right-2 -translate-y-1/2 opacity-60 hover:opacity-100"
+                  className="absolute top-1/2 end-2 -translate-y-1/2 opacity-60 hover:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -578,6 +579,7 @@ export function FormulasPanel() {
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
+                        e.stopPropagation();
                         insertFormulaToBoard(item.latex);
                       }
                     }}

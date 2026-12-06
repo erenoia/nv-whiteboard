@@ -56,6 +56,8 @@ export function PomodoroPill() {
 
   const [focusMin, setFocusMin] = useState(25);
   const [breakMin, setBreakMin] = useState(5);
+  const [focusDraft, setFocusDraft] = useState('25');
+  const [breakDraft, setBreakDraft] = useState('5');
   const [phase, setPhase] = useState<'focus' | 'break'>('focus');
   const [secondsLeft, setSecondsLeft] = useState(25 * 60);
   const [running, setRunning] = useState(false);
@@ -68,18 +70,20 @@ export function PomodoroPill() {
   useEffect(() => {
     if (!running) return;
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev > 1) return prev - 1;
-        if (!mutedRef.current) {
-          playGentleChime();
-        }
-        const nextPhase = phase === 'focus' ? 'break' : 'focus';
-        setPhase(nextPhase);
-        return (nextPhase === 'focus' ? focusMin : breakMin) * 60;
-      });
+      setSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [running, phase, focusMin, breakMin]);
+  }, [running]);
+
+  useEffect(() => {
+    if (!running || secondsLeft > 0) return;
+    if (!mutedRef.current) {
+      playGentleChime();
+    }
+    const nextPhase = phase === 'focus' ? 'break' : 'focus';
+    setPhase(nextPhase);
+    setSecondsLeft((nextPhase === 'focus' ? focusMin : breakMin) * 60);
+  }, [running, secondsLeft, phase, focusMin, breakMin]);
 
   if (!pomodoroOpen) return null;
 
@@ -106,6 +110,7 @@ export function PomodoroPill() {
 
   return (
     <div
+      data-canvas-ui="modal"
       style={{
         bottom: 'max(5.25rem, calc(env(safe-area-inset-bottom) + 4.25rem))',
         left: 'max(0.875rem, env(safe-area-inset-left))',
@@ -128,10 +133,22 @@ export function PomodoroPill() {
                 type="number"
                 min={1}
                 max={90}
-                value={focusMin}
+                value={focusDraft}
                 onChange={(e) => {
-                  const next = clamp(Number(e.target.value) || 25, 1, 90);
+                  const val = e.target.value;
+                  setFocusDraft(val);
+                  const num = Number(val);
+                  if (val.trim() !== '' && Number.isFinite(num) && num >= 1 && num <= 90) {
+                    const next = Math.round(num);
+                    setFocusMin(next);
+                    if (!running && phase === 'focus') setSecondsLeft(next * 60);
+                  }
+                }}
+                onBlur={() => {
+                  const num = Number(focusDraft);
+                  const next = clamp(Number.isFinite(num) && focusDraft.trim() !== '' ? num : focusMin, 1, 90);
                   setFocusMin(next);
+                  setFocusDraft(String(next));
                   if (!running && phase === 'focus') setSecondsLeft(next * 60);
                 }}
                 className={`h-7 w-full rounded-lg border px-2 text-xs outline-none ${
@@ -147,10 +164,22 @@ export function PomodoroPill() {
                 type="number"
                 min={1}
                 max={60}
-                value={breakMin}
+                value={breakDraft}
                 onChange={(e) => {
-                  const next = clamp(Number(e.target.value) || 5, 1, 60);
+                  const val = e.target.value;
+                  setBreakDraft(val);
+                  const num = Number(val);
+                  if (val.trim() !== '' && Number.isFinite(num) && num >= 1 && num <= 60) {
+                    const next = Math.round(num);
+                    setBreakMin(next);
+                    if (!running && phase === 'break') setSecondsLeft(next * 60);
+                  }
+                }}
+                onBlur={() => {
+                  const num = Number(breakDraft);
+                  const next = clamp(Number.isFinite(num) && breakDraft.trim() !== '' ? num : breakMin, 1, 60);
                   setBreakMin(next);
+                  setBreakDraft(String(next));
                   if (!running && phase === 'break') setSecondsLeft(next * 60);
                 }}
                 className={`h-7 w-full rounded-lg border px-2 text-xs outline-none ${

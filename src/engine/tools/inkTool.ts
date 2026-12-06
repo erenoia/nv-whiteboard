@@ -58,6 +58,7 @@ export class InkTool implements ToolHandler {
 
   // Ruler / Protractor edge snapping state for the active gesture
   private activeRulerEdge: 'top' | 'bottom' | null = null;
+  private usedSnapGuideInStroke = false;
   private isProtractorArcSnapped = false;
   private protractorPrevAngleRad: number | null = null;
   private protractorSweptRad = 0;
@@ -106,8 +107,8 @@ export class InkTool implements ToolHandler {
   private tryTriggerHoldToSnap(): void {
     const ctx = this.activeCtx;
     if (!ctx || !this.activePenStroke || this.snappedShape) return;
-    if (!ctx.getHoldToSnapEnabled() || this.activeRulerEdge !== null || this.isProtractorArcSnapped) return;
-    if (looksLikeScribbleGesture(this.activePenStroke.points, this.activePenStroke.bounds)) return;
+    if (!ctx.getHoldToSnapEnabled() || this.usedSnapGuideInStroke || this.activeRulerEdge !== null || this.isProtractorArcSnapped) return;
+    if (looksLikeScribbleGesture(this.activePenStroke.points, this.activePenStroke.bounds, ctx.getCamera().zoom)) return;
 
     const recognized = recognizePenShape(
       this.activePenStroke.points,
@@ -210,6 +211,7 @@ export class InkTool implements ToolHandler {
       );
       this.activeRulerEdge = res.edge;
       if (res.edge !== null) {
+        this.usedSnapGuideInStroke = true;
         const [worldX, worldY] = screenToWorld(res.screenX, res.screenY, ctx.getCamera());
         return {
           ...pt,
@@ -228,6 +230,7 @@ export class InkTool implements ToolHandler {
         this.isProtractorArcSnapped
       );
       if (proRes.snapped) {
+        this.usedSnapGuideInStroke = true;
         if (!this.isProtractorArcSnapped) {
           this.isProtractorArcSnapped = true;
           this.protractorPrevAngleRad = proRes.localAngleRad;
@@ -345,6 +348,7 @@ export class InkTool implements ToolHandler {
   onPointerDown(rawPt: ToolInputPoint, ctx: ToolContext): void {
     this.activeCtx = ctx;
     this.activeRulerEdge = null;
+    this.usedSnapGuideInStroke = false;
     this.isProtractorArcSnapped = false;
     this.protractorPrevAngleRad = null;
     this.protractorSweptRad = 0;
@@ -626,18 +630,22 @@ export class InkTool implements ToolHandler {
       bounds: computeStrokeBounds(pts, this.activePenStroke.size),
     };
 
-    const canScribbleErase = this.activeRulerEdge === null && !this.isProtractorArcSnapped;
+    const zoom = ctx.getCamera().zoom;
+    const canScribbleErase =
+      !this.usedSnapGuideInStroke && this.activeRulerEdge === null && !this.isProtractorArcSnapped;
     const scribbleTargets = canScribbleErase
       ? detectScribbleEraseTargets(
           committed.points,
           ctx.getElements(),
           committed.bounds,
-          Math.max(10, 12 / ctx.getCamera().zoom)
+          Math.max(10, 12 / zoom),
+          zoom
         )
       : new Set<string>();
 
     this.activePenStroke = null;
     this.activeRulerEdge = null;
+    this.usedSnapGuideInStroke = false;
     this.isProtractorArcSnapped = false;
     this.protractorPrevAngleRad = null;
     this.protractorSweptRad = 0;
@@ -665,6 +673,7 @@ export class InkTool implements ToolHandler {
     this.snapBaseShape = null;
     this.snapHasDraggedSinceSnap = false;
     this.activeRulerEdge = null;
+    this.usedSnapGuideInStroke = false;
     this.isProtractorArcSnapped = false;
     this.protractorPrevAngleRad = null;
     this.protractorSweptRad = 0;

@@ -300,12 +300,20 @@ export const formulaElementHandler: ElementHandler<FormulaElement> = {
   },
 
   transform(element: FormulaElement, spec: TransformSpec): FormulaElement {
-    const nx = quantizeCoord(spec.originX + (element.x - spec.originX) * spec.scaleX + spec.dx);
-    const ny = quantizeCoord(spec.originY + (element.y - spec.originY) * spec.scaleY + spec.dy);
     const uniformScale = Math.max(Math.abs(spec.scaleX), Math.abs(spec.scaleY));
     const aspect = element.width / Math.max(1, element.height);
     const nw = quantizeCoord(Math.max(36, element.width * uniformScale));
     const nh = quantizeCoord(Math.max(24, nw / Math.max(0.1, aspect)));
+    const appliedScaleX = element.width > 0 ? nw / element.width : 1;
+    const appliedScaleY = element.height > 0 ? nh / element.height : 1;
+    const nx =
+      element.x < spec.originX
+        ? quantizeCoord(spec.originX - (spec.originX - element.x) * appliedScaleX + spec.dx)
+        : quantizeCoord(spec.originX + (element.x - spec.originX) * appliedScaleX + spec.dx);
+    const ny =
+      element.y < spec.originY
+        ? quantizeCoord(spec.originY - (spec.originY - element.y) * appliedScaleY + spec.dy)
+        : quantizeCoord(spec.originY + (element.y - spec.originY) * appliedScaleY + spec.dy);
     const base = measureFormulaBox(element.latex);
     const nextScale = Math.round((nw / Math.max(1, base.width)) * 100) / 100;
 

@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['favicon.png', 'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'logo-mark.png'],
       manifest: {
         id: '/',
@@ -38,7 +38,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        globIgnores: ['**/pdf.worker*', '**/html2canvas*', '**/purify*', '**/AiAssistantDrawer*', '**/RichMathMessage*', '**/FormulasPanel*', '**/PdfSidebar*'],
+        globIgnores: ['**/pdf.worker*', '**/html2canvas*', '**/purify*'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         runtimeCaching: [
           {
@@ -62,7 +62,6 @@ export default defineConfig({
         ],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        skipWaiting: true,
       },
     }),
   ],

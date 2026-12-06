@@ -657,8 +657,7 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
                           ) : (
                             <h2
                               onDoubleClick={() => startRename(board)}
-                              onClick={() => void openBoard(board.id)}
-                              className="cursor-pointer truncate text-sm font-semibold hover:text-blue-500"
+                              className="cursor-text truncate text-sm font-semibold hover:text-blue-500"
                               title={board.title}
                             >
                               {board.title}

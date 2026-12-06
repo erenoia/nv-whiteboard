@@ -35,7 +35,7 @@ export function EraserSettingsPopover({
         type="button"
         aria-pressed={active}
         onClick={() => onModeChange(id)}
-        className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors ${
+        className={`flex w-full items-start gap-2.5 rounded-xl border px-3 py-2 text-start transition-colors ${
           active
             ? darkMode
               ? 'border-blue-500/60 bg-blue-500/15 text-blue-300'

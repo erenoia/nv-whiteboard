@@ -130,15 +130,31 @@ export const textElementHandler: ElementHandler<TextElement> = {
   },
 
   transform(element: TextElement, spec: TransformSpec): TextElement {
-    const nx = quantizeCoord(spec.originX + (element.x - spec.originX) * spec.scaleX + spec.dx);
-    const ny = quantizeCoord(spec.originY + (element.y - spec.originY) * spec.scaleY + spec.dy);
     const nw = quantizeCoord(Math.max(80, element.width * Math.abs(spec.scaleX)));
+    const appliedScaleX = element.width > 0 ? nw / element.width : 1;
+    const nx =
+      element.x < spec.originX
+        ? quantizeCoord(spec.originX - (spec.originX - element.x) * appliedScaleX + spec.dx)
+        : quantizeCoord(spec.originX + (element.x - spec.originX) * spec.scaleX + spec.dx);
     const nextFontSize = clamp(
       Math.round(element.fontSize * Math.abs(spec.scaleY) * 10) / 10,
       10,
       120
     );
-    const measured = computeTextBounds(nx, ny, nw, element.text, nextFontSize);
+    const preliminaryY = quantizeCoord(
+      spec.originY + (element.y - spec.originY) * spec.scaleY + spec.dy
+    );
+    let measured = computeTextBounds(nx, preliminaryY, nw, element.text, nextFontSize);
+    let ny = preliminaryY;
+    if (spec.dx === 0 && spec.dy === 0 && element.y < spec.originY) {
+      const scaledHeight = element.height * Math.abs(spec.scaleY);
+      if (Math.abs(measured.height - scaledHeight) > 0.5) {
+        const anchorBottom =
+          spec.originY - (spec.originY - (element.y + element.height)) * Math.abs(spec.scaleY);
+        ny = quantizeCoord(anchorBottom - measured.height);
+        measured = computeTextBounds(nx, ny, nw, element.text, nextFontSize);
+      }
+    }
     return {
       ...element,
       x: nx,

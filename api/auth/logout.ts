@@ -13,6 +13,23 @@ import {
 } from './_shared.js';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (
+    origin === 'https://localhost' ||
+    origin === 'capacitor://localhost' ||
+    origin === 'https://erenoia-whitboard.vercel.app'
+  ) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  }
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     sendJson(res, 405, { error: 'Method not allowed' });
@@ -48,7 +65,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const clearOpts = {
     httpOnly: true,
     secure,
-    sameSite: 'Lax' as const,
+    sameSite: (secure ? 'None' : 'Lax') as 'None' | 'Lax',
     path: '/',
     maxAge: 0,
   };

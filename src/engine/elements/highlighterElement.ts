@@ -108,15 +108,20 @@ export function drawHighlighterNibSegment(
   ctx.restore();
 }
 
-export function buildHighlighterPassPaths(element: HighlighterElement): Path2D[] {
-  let cached = passPathsCache.get(element);
-  if (cached) return cached;
+export function buildHighlighterPassPaths(
+  element: HighlighterElement,
+  skipCache = false
+): Path2D[] {
+  if (!skipCache) {
+    const cached = passPathsCache.get(element);
+    if (cached) return cached;
+  }
 
   const { width, height } = getHighlighterNibDimensions(element.size);
   const hw = width / 2;
   const hh = height / 2;
 
-  cached = element.passes.map((pass) => {
+  const built = element.passes.map((pass) => {
     const path = new Path2D();
     if (pass.length === 0) return path;
     if (pass.length === 1) {
@@ -129,8 +134,10 @@ export function buildHighlighterPassPaths(element: HighlighterElement): Path2D[]
     return path;
   });
 
-  passPathsCache.set(element, cached);
-  return cached;
+  if (!skipCache) {
+    passPathsCache.set(element, built);
+  }
+  return built;
 }
 
 function segmentIntersectsBox(
@@ -180,10 +187,10 @@ export const highlighterElementHandler: ElementHandler<HighlighterElement> = {
   render(
     ctx: CanvasRenderingContext2D,
     element: HighlighterElement,
-    _context: RenderContext
+    context: RenderContext
   ): void {
     // Fallback direct rendering (CanvasStage replays passes via activePassCanvas for exact compositing)
-    const paths = buildHighlighterPassPaths(element);
+    const paths = buildHighlighterPassPaths(element, Boolean(context.isPreview));
     ctx.save();
     ctx.globalAlpha = HIGHLIGHTER_PASS_ALPHA;
     ctx.fillStyle = element.color;

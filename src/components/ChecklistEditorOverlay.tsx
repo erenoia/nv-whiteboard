@@ -30,6 +30,19 @@ export function ChecklistEditorOverlay() {
     }
   }, [element]);
 
+  useEffect(() => {
+    if (!element) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setEditingElementId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [element, setEditingElementId]);
+
   if (!element) return null;
 
   const darkMode = theme === 'dark';
@@ -38,7 +51,7 @@ export function ChecklistEditorOverlay() {
     const cleanedItems = items.map((it) => ({ ...it, text: it.text.trim() })).filter((it) => it.text.length > 0);
     const nextItems =
       cleanedItems.length > 0 ? cleanedItems : [{ id: createElementId(), text: 'New task', done: false }];
-    const nextH = Math.max(element.height, computeChecklistHeight(nextItems.length));
+    const nextH = computeChecklistHeight(nextItems.length);
     const updated: ChecklistElement = {
       ...element,
       title: title.trim() || 'Checklist',
@@ -52,6 +65,9 @@ export function ChecklistEditorOverlay() {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      data-canvas-ui="modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
       onPointerDown={(e) => {
         e.stopPropagation();

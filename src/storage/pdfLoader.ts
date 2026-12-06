@@ -12,22 +12,26 @@ export interface LoadedPdfMeta {
 
 let activePdfDoc: pdfjsLib.PDFDocumentProxy | null = null;
 let activeDocId = '';
+let openPdfSeq = 0;
 
 export async function openLocalPdfFile(file: File): Promise<LoadedPdfMeta> {
-  if (activePdfDoc) {
-    try {
-      const cleanupFn = (activePdfDoc as { destroy?: () => Promise<void> }).destroy;
-      if (cleanupFn) await cleanupFn.call(activePdfDoc);
-      else await activePdfDoc.cleanup();
-    } catch {
-      // Ignore cleanup errors
-    }
-    activePdfDoc = null;
-  }
+  const seq = ++openPdfSeq;
+  await closeActivePdf();
 
   const buffer = await file.arrayBuffer();
   const loadingTask = pdfjsLib.getDocument({ data: buffer });
   const doc = await loadingTask.promise;
+  if (seq !== openPdfSeq) {
+    try {
+      const cleanupFn = (doc as { destroy?: () => Promise<void> }).destroy;
+      if (cleanupFn) await cleanupFn.call(doc);
+      else await doc.cleanup();
+    } catch {
+      // Ignore superseded PDF cleanup errors
+    }
+    throw new Error('Superseded by newer PDF load');
+  }
+
   activePdfDoc = doc;
   activeDocId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -60,55 +64,72 @@ export async function renderPdfThumbnailToCanvas(
 ): Promise<void> {
   if (!activePdfDoc || activeDocId !== docId) return;
   const page = await activePdfDoc.getPage(pageNumber);
-  if (!activePdfDoc || activeDocId !== docId) return;
+  try {
+    if (!activePdfDoc || activeDocId !== docId) return;
 
-  const baseVp = page.getViewport({ scale: 1 });
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const scale = (targetWidthCss / Math.max(1, baseVp.width)) * dpr;
-  const vp = page.getViewport({ scale });
+    const baseVp = page.getViewport({ scale: 1 });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = (targetWidthCss / Math.max(1, baseVp.width)) * dpr;
+    const vp = page.getViewport({ scale });
 
-  canvas.width = Math.max(1, Math.floor(vp.width));
-  canvas.height = Math.max(1, Math.floor(vp.height));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+    canvas.width = Math.max(1, Math.floor(vp.width));
+    canvas.height = Math.max(1, Math.floor(vp.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
+    await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
+  } finally {
+    try {
+      page.cleanup();
+    } catch {
+      // Ignore page cleanup errors
+    }
+  }
 }
 
 export async function renderPdfPageToWebPAsset(
   pageNumber: number
 ): Promise<ImportedImageResult | null> {
-  if (!activePdfDoc) return null;
-  const page = await activePdfDoc.getPage(pageNumber);
-  const baseVp = page.getViewport({ scale: 1 });
-  const longest = Math.max(baseVp.width, baseVp.height, 1);
-  const scale = Math.min(2.6, 1600 / longest);
-  const vp = page.getViewport({ scale });
+  const doc = activePdfDoc;
+  if (!doc) return null;
+  const page = await doc.getPage(pageNumber);
+  try {
+    const baseVp = page.getViewport({ scale: 1 });
+    const longest = Math.max(baseVp.width, baseVp.height, 1);
+    const scale = Math.min(2.6, 1600 / longest);
+    const vp = page.getViewport({ scale });
 
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.floor(vp.width));
-  canvas.height = Math.max(1, Math.floor(vp.height));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.floor(vp.width));
+    canvas.height = Math.max(1, Math.floor(vp.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
+    await page.render({ canvasContext: ctx, canvas, viewport: vp }).promise;
 
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (b) => {
-        if (b) resolve(b);
-        else reject(new Error('Failed to render PDF page to WebP'));
-      },
-      'image/webp',
-      0.8
-    );
-  });
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => {
+          if (b) resolve(b);
+          else reject(new Error('Failed to render PDF page to WebP'));
+        },
+        'image/webp',
+        0.8
+      );
+    });
 
-  return importImageFileToAsset(blob, { maxEdge: 1600, quality: 0.8 });
+    return importImageFileToAsset(blob, { maxEdge: 1600, quality: 0.8 });
+  } finally {
+    try {
+      page.cleanup();
+    } catch {
+      // Ignore page cleanup errors
+    }
+  }
 }

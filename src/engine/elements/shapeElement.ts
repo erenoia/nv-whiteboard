@@ -36,11 +36,27 @@ function isPointInTriangle(pt: Point2D, a: Point2D, b: Point2D, c: Point2D): boo
   const area2 = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
   if (Math.abs(area2) < 1e-4) return false;
   const s =
-    ((a[1] - c[1]) * (px - c[0]) + (c[0] - a[0]) * (py - c[1])) / area2;
+    ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / area2;
   const t =
-    ((c[1] - b[1]) * (px - c[0]) + (b[0] - c[0]) * (py - c[1])) / area2;
+    ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (py - c[1])) / area2;
   const u = 1 - s - t;
   return s >= 0 && t >= 0 && u >= 0;
+}
+
+function getArrowWingPoints(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  strokeWidth: number
+): [Point2D, Point2D] {
+  const angle = Math.atan2(y2 - y1, x2 - x1);
+  const headLen = Math.max(10, strokeWidth * 3.2);
+  const wingAngle = Math.PI / 6;
+  return [
+    [x2 - headLen * Math.cos(angle - wingAngle), y2 - headLen * Math.sin(angle - wingAngle)],
+    [x2 - headLen * Math.cos(angle + wingAngle), y2 - headLen * Math.sin(angle + wingAngle)],
+  ];
 }
 
 export function computeShapeBounds(element: {
@@ -58,11 +74,22 @@ export function computeShapeBounds(element: {
   if (element.shape === 'line' || element.shape === 'arrow') {
     const x2 = element.x2 ?? element.x + element.width;
     const y2 = element.y2 ?? element.y + element.height;
+    let minX = Math.min(element.x, x2);
+    let minY = Math.min(element.y, y2);
+    let maxX = Math.max(element.x, x2);
+    let maxY = Math.max(element.y, y2);
+    if (element.shape === 'arrow') {
+      const [w1, w2] = getArrowWingPoints(element.x, element.y, x2, y2, element.strokeWidth);
+      minX = Math.min(minX, w1[0], w2[0]);
+      minY = Math.min(minY, w1[1], w2[1]);
+      maxX = Math.max(maxX, w1[0], w2[0]);
+      maxY = Math.max(maxY, w1[1], w2[1]);
+    }
     return [
-      quantizeCoord(Math.min(element.x, x2) - pad),
-      quantizeCoord(Math.min(element.y, y2) - pad),
-      quantizeCoord(Math.max(element.x, x2) + pad),
-      quantizeCoord(Math.max(element.y, y2) + pad),
+      quantizeCoord(minX - pad),
+      quantizeCoord(minY - pad),
+      quantizeCoord(maxX + pad),
+      quantizeCoord(maxY + pad),
     ];
   }
   if (element.shape === 'triangle' && element.vertices) {
@@ -188,7 +215,18 @@ export const shapeElementHandler: ElementHandler<ShapeElement> = {
     if (element.shape === 'line' || element.shape === 'arrow') {
       const x2 = element.x2 ?? element.x + element.width;
       const y2 = element.y2 ?? element.y + element.height;
-      return distToSegmentSq(px, py, element.x, element.y, x2, y2) <= tol * tol;
+      const tolSq = tol * tol;
+      if (distToSegmentSq(px, py, element.x, element.y, x2, y2) <= tolSq) {
+        return true;
+      }
+      if (element.shape === 'arrow') {
+        const [w1, w2] = getArrowWingPoints(element.x, element.y, x2, y2, element.strokeWidth);
+        return (
+          distToSegmentSq(px, py, x2, y2, w1[0], w1[1]) <= tolSq ||
+          distToSegmentSq(px, py, x2, y2, w2[0], w2[1]) <= tolSq
+        );
+      }
+      return false;
     }
 
     if (element.shape === 'rect') {
@@ -282,10 +320,18 @@ export const shapeElementHandler: ElementHandler<ShapeElement> = {
       return next;
     }
 
-    const nx = quantizeCoord(spec.originX + (element.x - spec.originX) * spec.scaleX + spec.dx);
-    const ny = quantizeCoord(spec.originY + (element.y - spec.originY) * spec.scaleY + spec.dy);
     const nw = quantizeCoord(Math.max(12, element.width * Math.abs(spec.scaleX)));
     const nh = quantizeCoord(Math.max(12, element.height * Math.abs(spec.scaleY)));
+    const appliedScaleX = element.width > 0 ? nw / element.width : 1;
+    const appliedScaleY = element.height > 0 ? nh / element.height : 1;
+    const nx =
+      element.x < spec.originX
+        ? quantizeCoord(spec.originX - (spec.originX - element.x) * appliedScaleX + spec.dx)
+        : quantizeCoord(spec.originX + (element.x - spec.originX) * spec.scaleX + spec.dx);
+    const ny =
+      element.y < spec.originY
+        ? quantizeCoord(spec.originY - (spec.originY - element.y) * appliedScaleY + spec.dy)
+        : quantizeCoord(spec.originY + (element.y - spec.originY) * spec.scaleY + spec.dy);
     const next: ShapeElement = {
       ...element,
       x: nx,

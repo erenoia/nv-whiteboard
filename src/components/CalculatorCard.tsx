@@ -90,61 +90,58 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
     return null;
   };
 
+  const syncLiveResult = (nextExpr: string) => {
+    if (!nextExpr.trim()) {
+      setDisplayResult('0');
+      setHasError(false);
+      return;
+    }
+    const res = evaluateMathExpression(nextExpr, angleMode);
+    if (res.ok) {
+      setDisplayResult(res.formatted);
+      setHasError(false);
+    } else {
+      setHasError(true);
+    }
+  };
+
   const appendToken = (token: string) => {
     let nextSup = supMode;
-    setExpr((prev) => {
-      let next: string;
-      if (nextSup) {
-        if (token.length === 1) {
-          const mapped = mapCharInSuperscriptMode(token, prev);
-          next = prev + mapped.inserted;
-          nextSup = mapped.stayInSupMode;
-        } else {
-          next = prev + token;
-          nextSup = false;
-        }
+    let next: string;
+    if (nextSup) {
+      if (token.length === 1) {
+        const mapped = mapCharInSuperscriptMode(token, expr);
+        next = expr + mapped.inserted;
+        nextSup = mapped.stayInSupMode;
       } else {
-        next = prev + token;
+        next = expr + token;
+        nextSup = false;
       }
-      setSupMode(nextSup);
-      const res = evaluateMathExpression(next, angleMode);
-      if (res.ok) {
-        setDisplayResult(res.formatted);
-        setHasError(false);
-      }
-      return next;
-    });
+    } else {
+      next = expr + token;
+    }
+    setExpr(next);
+    setSupMode(nextSup);
+    syncLiveResult(next);
   };
 
   const applySquare = () => {
     setSupMode(false);
-    setExpr((prev) => {
-      const base = prev.trim() || displayResult;
-      const isSimpleBase =
-        /^[\d.πe⁰¹²³⁴⁵⁶⁷⁸⁹]+$/.test(base) ||
-        (base.startsWith('(') && base.endsWith(')'));
-      const next = isSimpleBase ? `${base}²` : `(${base})²`;
-      const res = evaluateMathExpression(next, angleMode);
-      if (res.ok) {
-        setDisplayResult(res.formatted);
-        setHasError(false);
-      }
-      return next;
-    });
+    const base = expr.trim() || displayResult;
+    const isSimpleBase =
+      /^[\d.πe⁰¹²³⁴⁵⁶⁷⁸⁹]+$/.test(base) ||
+      (base.startsWith('(') && base.endsWith(')'));
+    const next = isSimpleBase ? `${base}²` : `(${base})²`;
+    setExpr(next);
+    syncLiveResult(next);
   };
 
   const applyUnaryWrapper = (prefix: string, suffix: string) => {
     setSupMode(false);
-    setExpr((prev) => {
-      const base = prev.trim() || displayResult;
-      const next = `${prefix}${base}${suffix}`;
-      const res = evaluateMathExpression(next, angleMode);
-      if (res.ok) {
-        setDisplayResult(res.formatted);
-        setHasError(false);
-      }
-      return next;
-    });
+    const base = expr.trim() || displayResult;
+    const next = `${prefix}${base}${suffix}`;
+    setExpr(next);
+    syncLiveResult(next);
   };
 
   const handleClear = () => {
@@ -155,21 +152,12 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
   };
 
   const handleBackspace = () => {
-    setExpr((prev) => {
-      const next = prev.slice(0, -1);
-      if (!next.trim()) {
-        setDisplayResult('0');
-        setHasError(false);
-        setSupMode(false);
-      } else {
-        const res = evaluateMathExpression(next, angleMode);
-        if (res.ok) {
-          setDisplayResult(res.formatted);
-          setHasError(false);
-        }
-      }
-      return next;
-    });
+    const next = expr.slice(0, -1);
+    setExpr(next);
+    if (!next.trim()) {
+      setSupMode(false);
+    }
+    syncLiveResult(next);
   };
 
   const handleInsertToBoard = () => {
@@ -179,7 +167,11 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
       return;
     }
     const res = evaluateMathExpression(trimmed, angleMode);
-    if (!res.ok) return;
+    if (!res.ok) {
+      setDisplayResult(res.error);
+      setHasError(true);
+      return;
+    }
     const isPlainNum = /^-?\d+(\.\d+)?$/.test(trimmed);
     const textToInsert = isPlainNum ? res.formatted : `${trimmed} = ${res.formatted}`;
     insertCalculatorText(textToInsert);
@@ -231,9 +223,10 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
 
   return (
     <div
+      data-canvas-ui="modal"
       style={{ left: pos.x, top: pos.y, width: cardWidth, touchAction: 'none' }}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`pointer-events-auto fixed z-30 flex flex-col rounded-2xl border shadow-2xl backdrop-blur-xl select-none ${
+      className={`pointer-events-auto fixed z-30 flex max-h-[calc(100dvh-5.5rem)] flex-col overflow-y-auto rounded-2xl border shadow-2xl backdrop-blur-xl select-none ${
         darkMode
           ? 'border-zinc-700/80 bg-zinc-900/90 text-zinc-100'
           : 'border-zinc-200/90 bg-white/90 text-zinc-800'
@@ -349,17 +342,9 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
                   inputRef.current?.setSelectionRange(posCursor, posCursor);
                 });
               }
-              if (!next.trim()) {
-                setDisplayResult('0');
-                setHasError(false);
-              } else {
-                const res = evaluateMathExpression(next, angleMode);
-                if (res.ok) {
-                  setDisplayResult(res.formatted);
-                  setHasError(false);
-                }
-              }
+              syncLiveResult(next);
             }}
+            dir="ltr"
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();

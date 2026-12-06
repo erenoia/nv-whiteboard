@@ -219,3 +219,30 @@ export async function purgeBoardRecord(id: string): Promise<void> {
   const db = await getDb();
   await db.delete('boards', id);
 }
+
+/**
+ * Removes stored image assets that are no longer referenced by any board in IndexedDB.
+ */
+export async function cleanupOrphanedAssets(): Promise<number> {
+  const db = await getDb();
+  const [boards, assetKeys] = await Promise.all([
+    db.getAll('boards'),
+    db.getAllKeys('assets'),
+  ]);
+  const referenced = new Set<string>();
+  for (const board of boards) {
+    for (const el of board.elements) {
+      if (el.type === 'image' && el.assetId) {
+        referenced.add(el.assetId);
+      }
+    }
+  }
+  let removed = 0;
+  for (const key of assetKeys) {
+    if (!referenced.has(key)) {
+      await db.delete('assets', key);
+      removed++;
+    }
+  }
+  return removed;
+}

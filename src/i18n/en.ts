@@ -198,7 +198,7 @@ export const en = {
     aiModeDefault: 'Default Cloud',
     aiModeByok: 'Custom API',
     aiModeLocal: 'Local Desktop',
-    aiDefaultHint: 'Uses free open-source cloud models via NV server.',
+    aiDefaultHint: 'Uses free open-source cloud models via Erenoia server.',
     aiPreset: 'Preset',
     aiBaseUrl: 'Base URL',
     aiModel: 'Model',

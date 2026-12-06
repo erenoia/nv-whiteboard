@@ -151,6 +151,7 @@ export function PdfSidebar() {
 
   return (
     <aside
+      data-canvas-ui="modal"
       style={{
         top: 'max(4rem, calc(env(safe-area-inset-top) + 3.25rem))',
         bottom: 'max(5.5rem, calc(env(safe-area-inset-bottom) + 4.5rem))',

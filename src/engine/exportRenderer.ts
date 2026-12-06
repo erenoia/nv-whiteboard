@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { preloadImageBitmaps } from '../storage/imageAssets';
 import { getCanvasBackgroundColor } from './backgroundRenderer';
 import { buildHighlighterPassPaths } from './elements/highlighterElement';
 import { elementRegistry } from './registry';
@@ -48,7 +49,8 @@ function renderElementsToSurface(
   scale: number,
   elements: readonly CanvasElement[],
   theme: ThemeMode,
-  includeFrames = true
+  includeFrames = true,
+  imageBitmaps?: ReadonlyMap<string, ImageBitmap>
 ): void {
   const darkMode = theme === 'dark';
 
@@ -63,7 +65,7 @@ function renderElementsToSurface(
           targetCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
           drewFrame = true;
         }
-        elementRegistry.render(targetCtx, el, { zoom: scale, darkMode });
+        elementRegistry.render(targetCtx, el, { zoom: scale, darkMode, imageBitmaps });
       }
     }
     if (drewFrame) targetCtx.restore();
@@ -80,7 +82,11 @@ function renderElementsToSurface(
       targetCtx.save();
       targetCtx.setTransform(scale, 0, 0, scale, worldOffsetX * scale, worldOffsetY * scale);
       for (let i = 0; i < run.elements.length; i++) {
-        elementRegistry.render(targetCtx, run.elements[i], { zoom: scale, darkMode });
+        elementRegistry.render(targetCtx, run.elements[i], {
+          zoom: scale,
+          darkMode,
+          imageBitmaps,
+        });
       }
       targetCtx.restore();
       continue;
@@ -285,19 +291,30 @@ export async function exportBoardImageBlob(
     ctx.fillRect(0, 0, widthPx, heightPx);
   }
 
-  const worldOffsetX = -bounds[0] + EXPORT_PADDING;
-  const worldOffsetY = -bounds[1] + EXPORT_PADDING;
+  const assetIds = elements
+    .filter((el): el is Extract<CanvasElement, { type: 'image' }> => el.type === 'image')
+    .map((el) => el.assetId);
+  const { bitmaps, dispose } = await preloadImageBitmaps(assetIds);
 
-  renderElementsToSurface(
-    ctx,
-    widthPx,
-    heightPx,
-    worldOffsetX,
-    worldOffsetY,
-    scale,
-    elements,
-    options.theme
-  );
+  try {
+    const worldOffsetX = -bounds[0] + EXPORT_PADDING;
+    const worldOffsetY = -bounds[1] + EXPORT_PADDING;
+
+    renderElementsToSurface(
+      ctx,
+      widthPx,
+      heightPx,
+      worldOffsetX,
+      worldOffsetY,
+      scale,
+      elements,
+      options.theme,
+      true,
+      bitmaps
+    );
+  } finally {
+    dispose();
+  }
 
   const mime = options.format === 'webp' ? 'image/webp' : 'image/png';
   const quality = options.format === 'webp' ? 0.88 : undefined;
@@ -333,17 +350,27 @@ export async function exportBoardRegionWebPBlob(
   ctx.fillStyle = getCanvasBackgroundColor(theme);
   ctx.fillRect(0, 0, widthPx, heightPx);
 
-  renderElementsToSurface(
-    ctx,
-    widthPx,
-    heightPx,
-    -bounds[0],
-    -bounds[1],
-    scale,
-    elements,
-    theme,
-    false
-  );
+  const assetIds = elements
+    .filter((el): el is Extract<CanvasElement, { type: 'image' }> => el.type === 'image')
+    .map((el) => el.assetId);
+  const { bitmaps, dispose } = await preloadImageBitmaps(assetIds);
+
+  try {
+    renderElementsToSurface(
+      ctx,
+      widthPx,
+      heightPx,
+      -bounds[0],
+      -bounds[1],
+      scale,
+      elements,
+      theme,
+      false,
+      bitmaps
+    );
+  } finally {
+    dispose();
+  }
 
   return new Promise((resolve) => {
     canvas.toBlob((blob) => resolve(blob), 'image/webp', 0.78);
@@ -362,106 +389,116 @@ export async function exportBoardPdfBlob(
     .filter((el): el is FrameElement => el.type === 'frame')
     .sort((a, b) => a.pageNumber - b.pageNumber || a.y - b.y || a.x - b.x);
 
-  const renderPageToDataUrl = (
-    worldX: number,
-    worldY: number,
-    worldW: number,
-    worldH: number,
-    pixelW: number,
-    pixelH: number
-  ): string => {
-    const canvas = document.createElement('canvas');
-    canvas.width = pixelW;
-    canvas.height = pixelH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return '';
+  const assetIds = elements
+    .filter((el): el is Extract<CanvasElement, { type: 'image' }> => el.type === 'image')
+    .map((el) => el.assetId);
+  const { bitmaps, dispose } = await preloadImageBitmaps(assetIds);
 
-    ctx.fillStyle = getCanvasBackgroundColor(theme);
-    ctx.fillRect(0, 0, pixelW, pixelH);
+  try {
+    const renderPageToDataUrl = (
+      worldX: number,
+      worldY: number,
+      worldW: number,
+      worldH: number,
+      pixelW: number,
+      pixelH: number
+    ): string => {
+      const canvas = document.createElement('canvas');
+      canvas.width = pixelW;
+      canvas.height = pixelH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return '';
 
-    const scale = Math.min(pixelW / Math.max(1, worldW), pixelH / Math.max(1, worldH));
-    const offsetX = -worldX + (pixelW / scale - worldW) / 2;
-    const offsetY = -worldY + (pixelH / scale - worldH) / 2;
+      ctx.fillStyle = getCanvasBackgroundColor(theme);
+      ctx.fillRect(0, 0, pixelW, pixelH);
 
-    renderElementsToSurface(
-      ctx,
-      pixelW,
-      pixelH,
-      offsetX,
-      offsetY,
-      scale,
-      elements,
-      theme,
-      false
-    );
+      const scale = Math.min(pixelW / Math.max(1, worldW), pixelH / Math.max(1, worldH));
+      const offsetX = -worldX + (pixelW / scale - worldW) / 2;
+      const offsetY = -worldY + (pixelH / scale - worldH) / 2;
 
-    return canvas.toDataURL('image/jpeg', 0.92);
-  };
+      renderElementsToSurface(
+        ctx,
+        pixelW,
+        pixelH,
+        offsetX,
+        offsetY,
+        scale,
+        elements,
+        theme,
+        false,
+        bitmaps
+      );
 
-  if (frames.length > 0) {
-    const first = frames[0];
+      return canvas.toDataURL('image/jpeg', 0.92);
+    };
+
+    if (frames.length > 0) {
+      const first = frames[0];
+      const doc = new jsPDF({
+        orientation: first.orientation,
+        unit: 'pt',
+        format: 'a4',
+        compress: true,
+      });
+
+      for (let i = 0; i < frames.length; i++) {
+        const frame = frames[i];
+        if (i > 0) {
+          doc.addPage('a4', frame.orientation);
+        }
+        const pagePtW = doc.internal.pageSize.getWidth();
+        const pagePtH = doc.internal.pageSize.getHeight();
+        const pxW = frame.orientation === 'landscape' ? 1684 : 1190;
+        const pxH = frame.orientation === 'landscape' ? 1190 : 1684;
+
+        const dataUrl = renderPageToDataUrl(
+          frame.x,
+          frame.y,
+          frame.width,
+          frame.height,
+          pxW,
+          pxH
+        );
+        if (dataUrl) {
+          doc.addImage(dataUrl, 'JPEG', 0, 0, pagePtW, pagePtH, undefined, 'FAST');
+        }
+      }
+
+      return doc.output('blob');
+    }
+
+    // Fallback: fit all board content onto a single A4 page
+    const bounds = computeBoardContentBounds(elements);
+    if (!bounds) return null;
+
+    const contentW = Math.max(1, bounds[2] - bounds[0] + EXPORT_PADDING * 2);
+    const contentH = Math.max(1, bounds[3] - bounds[1] + EXPORT_PADDING * 2);
+    const orientation = contentW > contentH ? 'landscape' : 'portrait';
+
     const doc = new jsPDF({
-      orientation: first.orientation,
+      orientation,
       unit: 'pt',
       format: 'a4',
       compress: true,
     });
+    const pagePtW = doc.internal.pageSize.getWidth();
+    const pagePtH = doc.internal.pageSize.getHeight();
+    const pxW = orientation === 'landscape' ? 1684 : 1190;
+    const pxH = orientation === 'landscape' ? 1190 : 1684;
 
-    for (let i = 0; i < frames.length; i++) {
-      const frame = frames[i];
-      if (i > 0) {
-        doc.addPage('a4', frame.orientation);
-      }
-      const pagePtW = doc.internal.pageSize.getWidth();
-      const pagePtH = doc.internal.pageSize.getHeight();
-      const pxW = frame.orientation === 'landscape' ? 1684 : 1190;
-      const pxH = frame.orientation === 'landscape' ? 1190 : 1684;
-
-      const dataUrl = renderPageToDataUrl(
-        frame.x,
-        frame.y,
-        frame.width,
-        frame.height,
-        pxW,
-        pxH
-      );
-      if (dataUrl) {
-        doc.addImage(dataUrl, 'JPEG', 0, 0, pagePtW, pagePtH, undefined, 'FAST');
-      }
+    const dataUrl = renderPageToDataUrl(
+      bounds[0] - EXPORT_PADDING,
+      bounds[1] - EXPORT_PADDING,
+      contentW,
+      contentH,
+      pxW,
+      pxH
+    );
+    if (dataUrl) {
+      doc.addImage(dataUrl, 'JPEG', 0, 0, pagePtW, pagePtH, undefined, 'FAST');
     }
-
     return doc.output('blob');
+  } finally {
+    dispose();
   }
-
-  // Fallback: fit all board content onto a single A4 page
-  const bounds = computeBoardContentBounds(elements);
-  if (!bounds) return null;
-
-  const contentW = Math.max(1, bounds[2] - bounds[0] + EXPORT_PADDING * 2);
-  const contentH = Math.max(1, bounds[3] - bounds[1] + EXPORT_PADDING * 2);
-  const orientation = contentW > contentH ? 'landscape' : 'portrait';
-
-  const doc = new jsPDF({
-    orientation,
-    unit: 'pt',
-    format: 'a4',
-    compress: true,
-  });
-  const pagePtW = doc.internal.pageSize.getWidth();
-  const pagePtH = doc.internal.pageSize.getHeight();
-  const pxW = orientation === 'landscape' ? 1684 : 1190;
-  const pxH = orientation === 'landscape' ? 1190 : 1684;
-
-  const dataUrl = renderPageToDataUrl(
-    bounds[0] - EXPORT_PADDING,
-    bounds[1] - EXPORT_PADDING,
-    contentW,
-    contentH,
-    pxW,
-    pxH
-  );
-  if (dataUrl) {
-    doc.addImage(dataUrl, 'JPEG', 0, 0, pagePtW, pagePtH, undefined, 'FAST');
-  }
-  return doc.output('blob');
 }

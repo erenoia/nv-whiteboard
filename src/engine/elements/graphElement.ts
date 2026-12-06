@@ -193,7 +193,7 @@ export function renderGraphPlot(
     ctx.font = '600 10.5px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    for (let c = 0; c < Math.min(expressions.length, 4); c++) {
+    for (let c = 0; c < Math.min(expressions.length, 5); c++) {
       const spec = expressions[c];
       if (!spec.expr.trim()) continue;
       ctx.fillStyle = spec.color || GRAPH_CURVE_COLORS[c % GRAPH_CURVE_COLORS.length];

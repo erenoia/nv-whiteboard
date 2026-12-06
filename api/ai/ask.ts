@@ -211,6 +211,14 @@ function getUtcDayKey(): string {
 }
 
 function checkMemoryLimits(ip: string, dailyLimit: number): 'ok' | 'rate' | 'daily' {
+  const now = Date.now();
+  const timestamps = ipRequests.get(ip) ?? [];
+  const recent = timestamps.filter((t) => now - t < RATE_WINDOW_MS);
+  if (recent.length >= RATE_MAX_REQUESTS) {
+    ipRequests.set(ip, recent);
+    return 'rate';
+  }
+
   const dayKey = getUtcDayKey();
   if (dailyMemoryCounter.dayKey !== dayKey) {
     dailyMemoryCounter = { dayKey, count: 0 };
@@ -220,13 +228,6 @@ function checkMemoryLimits(ip: string, dailyLimit: number): 'ok' | 'rate' | 'dai
   }
   dailyMemoryCounter.count += 1;
 
-  const now = Date.now();
-  const timestamps = ipRequests.get(ip) ?? [];
-  const recent = timestamps.filter((t) => now - t < RATE_WINDOW_MS);
-  if (recent.length >= RATE_MAX_REQUESTS) {
-    ipRequests.set(ip, recent);
-    return 'rate';
-  }
   recent.push(now);
   ipRequests.set(ip, recent);
   if (ipRequests.size > 500) {
@@ -263,19 +264,37 @@ async function checkSharedQuota(ip: string): Promise<'ok' | 'rate' | 'daily' | '
         body: JSON.stringify([
           ['INCR', ipKey],
           ['PEXPIRE', ipKey, RATE_WINDOW_MS + 5_000, 'NX'],
-          ['INCR', dailyKey],
-          ['EXPIRE', dailyKey, 90_000, 'NX'],
+          ['GET', dailyKey],
         ]),
       });
       if (res.ok) {
         const data = (await res.json()) as Array<{ result?: unknown }>;
         const ipCount = Number(data?.[0]?.result ?? 0);
-        const dailyCount = Number(data?.[2]?.result ?? 0);
-        if (Number.isFinite(dailyCount) && dailyCount > dailyLimit) {
-          return 'daily';
-        }
+        const currentDailyCount = Number(data?.[2]?.result ?? 0);
         if (Number.isFinite(ipCount) && ipCount > RATE_MAX_REQUESTS) {
           return 'rate';
+        }
+        if (Number.isFinite(currentDailyCount) && currentDailyCount >= dailyLimit) {
+          return 'daily';
+        }
+        const incrRes = await fetch(`${upstashUrl}/pipeline`, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            Authorization: `Bearer ${upstashToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify([
+            ['INCR', dailyKey],
+            ['EXPIRE', dailyKey, 90_000, 'NX'],
+          ]),
+        });
+        if (incrRes.ok) {
+          const incrData = (await incrRes.json()) as Array<{ result?: unknown }>;
+          const nextDailyCount = Number(incrData?.[0]?.result ?? 0);
+          if (Number.isFinite(nextDailyCount) && nextDailyCount > dailyLimit) {
+            return 'daily';
+          }
         }
         if (ipCount > 0) {
           return 'ok';
@@ -751,10 +770,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 6000) : '';
   const rawImage = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+  const allowedMimes = new Set(['image/webp', 'image/png', 'image/jpeg', 'image/gif']);
   const mimeType =
-    typeof body.mimeType === 'string' && body.mimeType.startsWith('image/')
+    typeof body.mimeType === 'string' && allowedMimes.has(body.mimeType)
       ? body.mimeType
       : 'image/webp';
   const subject = normalizeSubject(body.subject);
@@ -799,7 +819,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       ) {
         messages.push({
           role: turn.role === 'user' ? 'user' : 'assistant',
-          content: turn.text.trim(),
+          content: turn.text.trim().slice(0, 4000),
         });
       }
     }

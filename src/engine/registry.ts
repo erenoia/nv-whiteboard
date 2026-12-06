@@ -5,6 +5,8 @@ export interface RenderContext {
   darkMode: boolean;
   /** True when rendering an active in-progress preview element (skips immutable Path2D cache) */
   isPreview?: boolean;
+  /** Optional export-scoped decoded image map bypassing the viewport bitmap LRU cache */
+  imageBitmaps?: ReadonlyMap<string, ImageBitmap>;
 }
 
 export interface ElementHandler<T extends BaseElement = BaseElement> {

@@ -47,13 +47,22 @@ export function BoardSwitcherDrawer({ open, onClose }: BoardSwitcherDrawerProps)
       {/* Slide-over Panel */}
       <aside
         role="dialog"
+        aria-modal="true"
+        data-canvas-ui="modal"
         aria-label={t.gallery.title}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            onClose();
+          }
+        }}
         style={{
           paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
           paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
-          paddingLeft: 'env(safe-area-inset-left)',
+          paddingInlineStart: 'env(safe-area-inset-left)',
         }}
-        className={`relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r shadow-2xl backdrop-blur-xl transition-colors ${
+        className={`relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-e shadow-2xl backdrop-blur-xl transition-colors ${
           darkMode
             ? 'border-zinc-800 bg-zinc-900/95 text-zinc-100'
             : 'border-zinc-200 bg-white/95 text-zinc-900'
@@ -102,7 +111,7 @@ export function BoardSwitcherDrawer({ open, onClose }: BoardSwitcherDrawerProps)
                   onClose();
                   void openBoard(board.id);
                 }}
-                className={`flex w-full items-center gap-2.5 rounded-xl border p-2 text-left transition-colors ${
+                className={`flex w-full items-center gap-2.5 rounded-xl border p-2 text-start transition-colors ${
                   isActive
                     ? darkMode
                       ? 'border-blue-500/60 bg-blue-500/15'

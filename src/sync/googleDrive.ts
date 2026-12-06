@@ -184,9 +184,29 @@ async function driveFetch(url: string, token: string, init: RequestInit = {}): P
   headers.set('Authorization', `Bearer ${token}`);
 
   const response = await fetch(url, { ...init, headers });
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401) {
     clearStoredToken();
     throw new DriveAuthError(`Google Drive auth failed (${response.status})`);
+  }
+  if (response.status === 403) {
+    try {
+      const cloned = response.clone();
+      const errBody = (await cloned.json()) as {
+        error?: { errors?: { reason?: string }[] };
+      };
+      const reason = errBody?.error?.errors?.[0]?.reason ?? '';
+      const isQuotaOrRate =
+        reason === 'userRateLimitExceeded' ||
+        reason === 'rateLimitExceeded' ||
+        reason === 'dailyLimitExceeded' ||
+        reason === 'storageQuotaExceeded';
+      if (!isQuotaOrRate) {
+        clearStoredToken();
+        throw new DriveAuthError(`Google Drive auth failed (${response.status})`);
+      }
+    } catch (e) {
+      if (e instanceof DriveAuthError) throw e;
+    }
   }
   return response;
 }
@@ -243,26 +263,36 @@ export async function listDriveBoardFiles(
   token: string,
   folderId: string
 ): Promise<DriveFileMeta[]> {
-  const query = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
-  const res = await driveFetch(
-    `https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive&fields=files(id,name,modifiedTime,headRevisionId,appProperties)&pageSize=1000`,
-    token
+  const query = encodeURIComponent(
+    `'${folderId}' in parents and not name contains 'asset_' and trashed = false`
   );
-  if (!res.ok) {
-    throw new Error(`Failed to list Drive boards (${res.status})`);
-  }
+  const allFiles: {
+    id: string;
+    name: string;
+    modifiedTime?: string;
+    headRevisionId?: string;
+    appProperties?: Record<string, string>;
+  }[] = [];
+  let pageToken: string | undefined;
 
-  const data = (await res.json()) as {
-    files?: {
-      id: string;
-      name: string;
-      modifiedTime?: string;
-      headRevisionId?: string;
-      appProperties?: Record<string, string>;
-    }[];
-  };
+  do {
+    const pageParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const res = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive&fields=nextPageToken,files(id,name,modifiedTime,headRevisionId,appProperties)&pageSize=1000${pageParam}`,
+      token
+    );
+    if (!res.ok) {
+      throw new Error(`Failed to list Drive boards (${res.status})`);
+    }
+    const data = (await res.json()) as {
+      nextPageToken?: string;
+      files?: typeof allFiles;
+    };
+    if (data.files) allFiles.push(...data.files);
+    pageToken = data.nextPageToken;
+  } while (pageToken);
 
-  return (data.files ?? [])
+  return allFiles
     .filter(
       (f) =>
         f.name.endsWith('.vn.gz') ||
@@ -433,20 +463,30 @@ export async function listDriveAssetFiles(
   const query = encodeURIComponent(
     `'${folderId}' in parents and name contains 'asset_' and trashed = false`
   );
-  const res = await driveFetch(
-    `https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive&fields=files(id,name)&pageSize=1000`,
-    token
-  );
   const map = new Map<string, string>();
-  if (!res.ok) return map;
+  let pageToken: string | undefined;
 
-  const data = (await res.json()) as { files?: { id: string; name: string }[] };
-  for (const f of data.files ?? []) {
-    const match = /^asset_([a-f0-9]+)\.webp$/i.exec(f.name);
-    if (match) {
-      map.set(match[1], f.id);
+  do {
+    const pageParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const res = await driveFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive&fields=nextPageToken,files(id,name)&pageSize=1000${pageParam}`,
+      token
+    );
+    if (!res.ok) return map;
+
+    const data = (await res.json()) as {
+      nextPageToken?: string;
+      files?: { id: string; name: string }[];
+    };
+    for (const f of data.files ?? []) {
+      const match = /^asset_([a-f0-9]+)\.webp$/i.exec(f.name);
+      if (match) {
+        map.set(match[1], f.id);
+      }
     }
-  }
+    pageToken = data.nextPageToken;
+  } while (pageToken);
+
   return map;
 }
 

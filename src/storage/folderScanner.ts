@@ -314,6 +314,7 @@ export async function importScannedBoardFiles(
         });
         existingSourceKeys.add(sourceKey);
         existingIds.add(record.id);
+        if (decoded.id) existingIds.add(decoded.id);
         imported.push(record);
         continue;
       }

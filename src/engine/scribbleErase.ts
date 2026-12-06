@@ -11,9 +11,14 @@ const MIN_PATH_TO_DIAG_RATIO = 1.65;
  */
 export function looksLikeScribbleGesture(
   points: readonly PointTuple[],
-  strokeBounds: Bounds
+  strokeBounds: Bounds,
+  zoom = 1
 ): boolean {
   if (points.length < 5) return false;
+
+  const safeZoom = Math.max(0.1, zoom);
+  const minSegLen = MIN_SEGMENT_LEN / safeZoom;
+  const minDiag = 20 / safeZoom;
 
   let totalLen = 0;
   let prevDir: Point2D | null = null;
@@ -30,7 +35,7 @@ export function looksLikeScribbleGesture(
     const dx = px - lastAnchor[0];
     const dy = py - lastAnchor[1];
     const len = Math.hypot(dx, dy);
-    if (len < MIN_SEGMENT_LEN) continue;
+    if (len < minSegLen) continue;
 
     const dir: Point2D = [dx / len, dy / len];
     if (prevDir) {
@@ -46,7 +51,7 @@ export function looksLikeScribbleGesture(
   if (reversals < MIN_REVERSALS) return false;
 
   const diag = Math.hypot(strokeBounds[2] - strokeBounds[0], strokeBounds[3] - strokeBounds[1]);
-  return totalLen / Math.max(20, diag) >= MIN_PATH_TO_DIAG_RATIO;
+  return totalLen / Math.max(minDiag, diag) >= MIN_PATH_TO_DIAG_RATIO;
 }
 
 /**
@@ -58,10 +63,11 @@ export function detectScribbleEraseTargets(
   points: readonly PointTuple[],
   elements: readonly CanvasElement[],
   strokeBounds: Bounds,
-  hitRadius: number
+  hitRadius: number,
+  zoom = 1
 ): Set<string> {
   const empty = new Set<string>();
-  if (!looksLikeScribbleGesture(points, strokeBounds)) return empty;
+  if (!looksLikeScribbleGesture(points, strokeBounds, zoom)) return empty;
 
   const targets = new Set<string>();
   const sampleStep = Math.max(1, Math.floor(points.length / 40));

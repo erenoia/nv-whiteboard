@@ -55,10 +55,10 @@ export function TopControls({ onOpenTips }: { onOpenTips?: () => void }) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closePopover();
     };
-    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [settingsOpen, closePopover]);
@@ -383,7 +383,9 @@ export function TopControls({ onOpenTips }: { onOpenTips?: () => void }) {
                       type="button"
                       aria-label="Toggle API key visibility"
                       onClick={() => setShowByok((s) => !s)}
-                      className="absolute end-1.5 text-zinc-400 hover:text-zinc-200"
+                      className={`absolute end-1.5 ${
+                        darkMode ? 'text-zinc-400 hover:text-zinc-200' : 'text-zinc-500 hover:text-zinc-800'
+                      }`}
                     >
                       {showByok ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                     </button>

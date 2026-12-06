@@ -105,7 +105,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       serializeCookie(REFRESH_COOKIE_NAME, encrypted, {
         httpOnly: true,
         secure,
-        sameSite: 'Lax',
+        sameSite: secure ? 'None' : 'Lax',
         path: '/',
         maxAge: ONE_YEAR_SECONDS,
       })

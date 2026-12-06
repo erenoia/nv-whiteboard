@@ -464,6 +464,7 @@ export function AiAssistantDrawer() {
           const decoder = new TextDecoder('utf-8');
           let buffer = '';
           let activeModel = directModel;
+          let receivedStreamText = false;
 
           try {
             while (true) {
@@ -474,6 +475,7 @@ export function AiAssistantDrawer() {
               buffer = lines.pop() ?? '';
 
               let chunkDelta = '';
+              let chunkError: string | null = null;
               for (const rawLine of lines) {
                 const line = rawLine.trim();
                 if (!line.startsWith('data:')) continue;
@@ -482,11 +484,19 @@ export function AiAssistantDrawer() {
                 try {
                   const parsed = JSON.parse(payloadStr) as {
                     model?: string;
+                    error?: { message?: string } | string;
                     choices?: Array<{
                       delta?: { content?: unknown };
                       message?: { content?: unknown };
                     }>;
                   };
+                  if (parsed.error) {
+                    chunkError =
+                      typeof parsed.error === 'string'
+                        ? parsed.error
+                        : parsed.error.message || 'AI stream returned an error';
+                    continue;
+                  }
                   if (parsed.model) activeModel = parsed.model;
                   const deltaText =
                     extractOpenAiChunkText(parsed.choices?.[0]?.delta?.content) ||
@@ -497,7 +507,11 @@ export function AiAssistantDrawer() {
                 }
               }
 
+              if (chunkError) {
+                setSubjectError(targetSubject, chunkError);
+              }
               if (chunkDelta) {
+                receivedStreamText = true;
                 upsertStreamingMessage(targetSubject, modelMsgId, chunkDelta, activeModel);
               }
             }
@@ -505,8 +519,12 @@ export function AiAssistantDrawer() {
             reader.releaseLock();
           }
 
-          const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
-          upsertStreamingMessage(targetSubject, modelMsgId, '', activeModel, elapsedSec, true);
+          if (receivedStreamText) {
+            const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
+            upsertStreamingMessage(targetSubject, modelMsgId, '', activeModel, elapsedSec, true);
+          } else {
+            setSubjectError(targetSubject, 'AI provider returned an empty response');
+          }
         } else {
           const data = (await res.json().catch(() => ({}))) as {
             model?: string;
@@ -736,13 +754,14 @@ export function AiAssistantDrawer() {
 
   return (
     <aside
+      data-canvas-ui="modal"
       style={{
         ...(minimized
           ? {}
           : { top: 'max(4rem, calc(env(safe-area-inset-top) + 3.25rem))', width: `min(${drawerWidth}px, calc(100vw - 1.5rem))` }),
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`pointer-events-auto fixed inset-e-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-40 flex flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:inset-e-[calc(max(0.75rem,env(safe-area-inset-right))+3.5rem)] sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.75rem)] ${
+      className={`pointer-events-auto fixed right-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-40 flex flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:right-[calc(max(0.75rem,env(safe-area-inset-right))+3.5rem)] sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.75rem)] ${
         minimized ? 'w-auto min-w-[230px]' : ''
       } ${
         darkMode
@@ -1095,7 +1114,11 @@ export function AiAssistantDrawer() {
               </Suspense>
 
               {msg.role === 'model' && (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-black/5 pt-1.5 dark:border-white/5">
+                <div
+                  className={`mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t pt-1.5 ${
+                    darkMode ? 'border-white/10' : 'border-black/5'
+                  }`}
+                >
                   <div className="flex min-w-0 max-w-[175px] items-center gap-1 text-[9.5px] opacity-60">
                     <span className="truncate">
                       {msg.model ? msg.model.replace(/:free$/, '') : ''}
@@ -1188,7 +1211,9 @@ export function AiAssistantDrawer() {
               <button
                 type="button"
                 onClick={handleRetryLast}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-500/15 px-2 py-1 text-[10.5px] font-semibold text-red-600 hover:bg-red-500/25 dark:text-red-300"
+                className={`inline-flex shrink-0 items-center gap-1 rounded-lg bg-red-500/15 px-2 py-1 text-[10.5px] font-semibold hover:bg-red-500/25 ${
+                  darkMode ? 'text-red-300' : 'text-red-600'
+                }`}
               >
                 <RotateCcw className="h-3 w-3" />
                 <span>{t.ai.retryRequest}</span>
@@ -1251,7 +1276,9 @@ export function AiAssistantDrawer() {
               type="button"
               aria-label="Remove attached image"
               onClick={clearAiSnippedImage}
-              className="rounded-full p-1 text-zinc-400 hover:text-zinc-200"
+              className={`rounded-full p-1 ${
+                darkMode ? 'text-zinc-400 hover:text-zinc-200' : 'text-zinc-500 hover:text-zinc-800'
+              }`}
             >
               <X className="h-3.5 w-3.5" />
             </button>

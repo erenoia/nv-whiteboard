@@ -53,7 +53,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const clearRefreshCookie = serializeCookie(REFRESH_COOKIE_NAME, '', {
     httpOnly: true,
     secure,
-    sameSite: 'Lax',
+    sameSite: secure ? 'None' : 'Lax',
     path: '/',
     maxAge: 0,
   });

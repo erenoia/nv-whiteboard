@@ -10,17 +10,21 @@ import { useTranslation } from '../i18n';
 import { useWhiteboardStore } from '../store/whiteboardStore';
 import { processSuperscriptInputChange } from '../utils/mathFormat';
 
+interface CurveRow extends GraphCurveSpec {
+  id: string;
+}
+
 export function GraphPlotterContent() {
   const { t } = useTranslation();
   const theme = useWhiteboardStore((s) => s.theme);
   const insertGraphToBoard = useWhiteboardStore((s) => s.insertGraphToBoard);
   const darkMode = theme === 'dark';
 
-  const [curves, setCurves] = useState<GraphCurveSpec[]>([
-    { expr: 'sin(x) * exp(-0.2*x)', color: GRAPH_CURVE_COLORS[0] },
-    { expr: '0.2x² - 2', color: GRAPH_CURVE_COLORS[1] },
+  const [curves, setCurves] = useState<CurveRow[]>([
+    { id: 'c1', expr: 'sin(x) * exp(-0.2*x)', color: GRAPH_CURVE_COLORS[0] },
+    { id: 'c2', expr: '0.2x² - 2', color: GRAPH_CURVE_COLORS[1] },
   ]);
-  const [supCurveIdx, setSupCurveIdx] = useState<number | null>(null);
+  const [supCurveId, setSupCurveId] = useState<string | null>(null);
   const [xMinStr, setXMinStr] = useState('-10');
   const [xMaxStr, setXMaxStr] = useState('10');
   const [yMinStr, setYMinStr] = useState('-5');
@@ -81,10 +85,11 @@ export function GraphPlotterContent() {
 
       {/* Curves List */}
       <div className="space-y-1.5">
-        {curves.map((curve, idx) => {
+        {curves.map((curve) => {
           const valid = !curve.expr.trim() || compileMathExpression(curve.expr, ['x']).ok;
+          const isSup = supCurveId === curve.id;
           return (
-            <div key={idx} className="flex items-center gap-1.5">
+            <div key={curve.id} dir="ltr" className="flex items-center gap-1.5">
               <button
                 type="button"
                 aria-label="Cycle curve color"
@@ -98,7 +103,7 @@ export function GraphPlotterContent() {
                         GRAPH_CURVE_COLORS.length
                     ];
                   setCurves((prev) =>
-                    prev.map((c, i) => (i === idx ? { ...c, color: nextColor } : c))
+                    prev.map((c) => (c.id === curve.id ? { ...c, color: nextColor } : c))
                   );
                 }}
                 className="h-5 w-5 shrink-0 cursor-pointer rounded-full border border-black/15 transition-transform hover:scale-110"
@@ -107,6 +112,7 @@ export function GraphPlotterContent() {
               <span className="text-[11px] font-semibold opacity-70">y =</span>
               <input
                 type="text"
+                dir="ltr"
                 value={curve.expr}
                 placeholder={t.graphPlotter.placeholder}
                 onChange={(e) => {
@@ -115,11 +121,11 @@ export function GraphPlotterContent() {
                     prevValue: curve.expr,
                     nextValue: el.value,
                     selectionStart: el.selectionStart,
-                    supMode: supCurveIdx === idx,
+                    supMode: isSup,
                   });
-                  setSupCurveIdx(processed.nextSupMode ? idx : null);
+                  setSupCurveId(processed.nextSupMode ? curve.id : null);
                   setCurves((prev) =>
-                    prev.map((c, i) => (i === idx ? { ...c, expr: processed.value } : c))
+                    prev.map((c) => (c.id === curve.id ? { ...c, expr: processed.value } : c))
                   );
                   if (processed.nextCursor !== null) {
                     const posCursor = processed.nextCursor;
@@ -131,10 +137,10 @@ export function GraphPlotterContent() {
               <button
                 type="button"
                 title="Exponent (xʸ)"
-                aria-pressed={supCurveIdx === idx}
-                onClick={() => setSupCurveIdx((curr) => (curr === idx ? null : idx))}
+                aria-pressed={isSup}
+                onClick={() => setSupCurveId((curr) => (curr === curve.id ? null : curve.id))}
                 className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold transition-colors ${
-                  supCurveIdx === idx
+                  isSup
                     ? 'bg-blue-600 text-white'
                     : darkMode
                       ? 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
@@ -147,7 +153,10 @@ export function GraphPlotterContent() {
                 <button
                   type="button"
                   aria-label="Remove curve"
-                  onClick={() => setCurves((prev) => prev.filter((_, i) => i !== idx))}
+                  onClick={() => {
+                    if (supCurveId === curve.id) setSupCurveId(null);
+                    setCurves((prev) => prev.filter((c) => c.id !== curve.id));
+                  }}
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
                     darkMode
                       ? 'text-zinc-400 hover:bg-zinc-800 hover:text-red-400'
@@ -168,6 +177,7 @@ export function GraphPlotterContent() {
               setCurves((prev) => [
                 ...prev,
                 {
+                  id: `c${Date.now().toString(36)}${prev.length}`,
                   expr: '',
                   color: GRAPH_CURVE_COLORS[prev.length % GRAPH_CURVE_COLORS.length],
                 },
@@ -229,7 +239,13 @@ export function GraphPlotterContent() {
       <button
         type="button"
         disabled={!hasValidCurve}
-        onClick={() => insertGraphToBoard(curves, domain, range)}
+        onClick={() =>
+          insertGraphToBoard(
+            curves.map(({ expr, color }) => ({ expr, color })),
+            domain,
+            range
+          )
+        }
         className={`flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors ${
           !hasValidCurve
             ? 'cursor-not-allowed opacity-40'

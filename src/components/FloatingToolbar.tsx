@@ -234,10 +234,10 @@ export function FloatingToolbar() {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, [closePopover]);
 
@@ -649,8 +649,9 @@ export function FloatingToolbar() {
       {confirmClearOpen && (
         <div
           role="dialog"
+          data-dismiss-on-canvas-click="true"
           aria-label={t.clearConfirm.title}
-          className={`absolute bottom-14 right-0 z-40 w-60 rounded-2xl border p-3.5 shadow-xl backdrop-blur-xl ${
+          className={`absolute bottom-14 end-0 z-40 w-60 rounded-2xl border p-3.5 shadow-xl backdrop-blur-xl ${
             darkMode
               ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
               : 'border-zinc-200/90 bg-white/95 text-zinc-800'

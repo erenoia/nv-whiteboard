@@ -63,11 +63,17 @@ export function ExportMenu() {
       pinned: activeBoardPinned,
       tags: activeBoardTags,
       elements,
-    }).then((bytes) => {
-      if (!cancelled) {
-        setGzipPreviewSize(formatByteSize(bytes.byteLength));
-      }
-    });
+    })
+      .then((bytes) => {
+        if (!cancelled) {
+          setGzipPreviewSize(formatByteSize(bytes.byteLength));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGzipPreviewSize(null);
+        }
+      });
 
     const onPointerDown = (e: PointerEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -78,14 +84,14 @@ export function ExportMenu() {
       if (e.key === 'Escape') setOpen(false);
     };
 
-    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       cancelled = true;
-      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, activeBoardTitle, background, theme, camera, elements]);
+  }, [open, activeBoardTitle, activeBoardPinned, activeBoardTags, background, theme, camera, elements]);
 
   const handleExportImage = async (format: 'webp' | 'png') => {
     setStatusMessage(null);
@@ -113,9 +119,9 @@ export function ExportMenu() {
     setOpen(false);
   };
 
-  const handleExportSvg = () => {
+  const handleExportSvg = async () => {
     setStatusMessage(null);
-    const blob = exportBoardSvgBlob(elements, { theme, transparentBg });
+    const blob = await exportBoardSvgBlob(elements, { theme, transparentBg });
     if (!blob) {
       setStatusMessage(t.exportMenu.emptyBoard);
       return;
@@ -178,6 +184,7 @@ export function ExportMenu() {
         <div
           dir={dir}
           role="dialog"
+          data-dismiss-on-canvas-click="true"
           aria-label={t.aria.exportPopover}
           className={`fixed left-3 top-14 z-40 w-64 max-w-[calc(100vw-1.5rem)] rounded-2xl border p-3.5 shadow-xl backdrop-blur-xl sm:absolute sm:left-0 sm:top-11 ${
             darkMode

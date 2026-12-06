@@ -57,8 +57,9 @@ import {
   type PinnableToolId,
 } from '../constants/pinnableTools';
 import { importImageFileToAsset } from '../storage/imageAssets';
-import { renderPdfPageToWebPAsset } from '../storage/pdfLoader';
+import { closeActivePdf, renderPdfPageToWebPAsset } from '../storage/pdfLoader';
 import {
+  cleanupOrphanedAssets,
   createBoardRecord,
   deleteBoardRecord,
   duplicateBoardRecord,
@@ -680,6 +681,14 @@ interface WhiteboardState {
 const initialPrefs = loadPrefs();
 const initialAuth = getInitialDriveAuth();
 
+let editRevision = 0;
+let openBoardSeq = 0;
+let activeInlineCommitter: (() => void) | null = null;
+
+export function registerInlineTextCommitter(fn: (() => void) | null): void {
+  activeInlineCommitter = fn;
+}
+
 function scheduleAutoSave(flushFn: () => Promise<void>): void {
   if (autoSaveTimer !== null) {
     window.clearTimeout(autoSaveTimer);
@@ -694,6 +703,7 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
   const triggerDebouncedSave = () => {
     const state = get();
     if (state.currentView !== 'editor' || !state.activeBoardId) return;
+    editRevision++;
     const nextSyncStatus: SyncStatus =
       state.activeBoardDriveFileId || state.driveAuthStatus !== 'signed_out'
         ? 'pending'
@@ -877,21 +887,52 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
         const activeMatch = currentId
           ? refreshedBoards.find((b) => b.id === currentId)
           : undefined;
+        const remoteContentChanged = Boolean(
+          activeMatch &&
+            !get().hasUnsavedChanges &&
+            (activeMatch.remoteHeadRevisionId !== get().activeBoardRemoteHeadRevisionId ||
+              activeMatch.remoteModifiedTime !== get().activeBoardRemoteModifiedTime)
+        );
+        if (remoteContentChanged) {
+          clearAllEngineCaches();
+        }
 
-        set((curr) => ({
-          boards: refreshedBoards,
-          isSyncing: false,
-          lastSyncedAt: result.syncedAt,
-          ...(activeMatch && !curr.hasUnsavedChanges
-            ? {
-                activeBoardSyncStatus: activeMatch.syncStatus,
-                activeBoardDriveFileId: activeMatch.driveFileId,
-                activeBoardRemoteModifiedTime: activeMatch.remoteModifiedTime,
-                activeBoardRemoteHeadRevisionId: activeMatch.remoteHeadRevisionId,
-                activeBoardTitle: activeMatch.title,
-              }
-            : {}),
-        }));
+        set((curr) => {
+          const shouldApplyMeta = Boolean(activeMatch && !curr.hasUnsavedChanges);
+          const shouldApplyContent = Boolean(
+            activeMatch &&
+              !curr.hasUnsavedChanges &&
+              (activeMatch.remoteHeadRevisionId !== curr.activeBoardRemoteHeadRevisionId ||
+                activeMatch.remoteModifiedTime !== curr.activeBoardRemoteModifiedTime)
+          );
+          return {
+            boards: refreshedBoards,
+            isSyncing: false,
+            lastSyncedAt: result.syncedAt,
+            ...(shouldApplyMeta && activeMatch
+              ? {
+                  activeBoardSyncStatus: activeMatch.syncStatus,
+                  activeBoardDriveFileId: activeMatch.driveFileId,
+                  activeBoardRemoteModifiedTime: activeMatch.remoteModifiedTime,
+                  activeBoardRemoteHeadRevisionId: activeMatch.remoteHeadRevisionId,
+                  activeBoardTitle: activeMatch.title,
+                  activeBoardPinned: activeMatch.pinned,
+                  activeBoardTags: activeMatch.tags,
+                }
+              : {}),
+            ...(shouldApplyContent && activeMatch
+              ? {
+                  elements: activeMatch.elements,
+                  camera: activeMatch.camera,
+                  background: activeMatch.background,
+                  selectedIds: [],
+                  editingElementId: null,
+                  past: [],
+                  future: [],
+                }
+              : {}),
+          };
+        });
       } catch (err) {
         if (err instanceof DriveAuthError) {
           // Attempt silent token refresh once before surfacing Reconnect Drive
@@ -943,8 +984,11 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
     },
 
     createNewBoard: async (title) => {
+      openBoardSeq++;
+      activeInlineCommitter?.();
       await get().flushAutoSave();
       clearAllEngineCaches();
+      void closeActivePdf();
 
       const { background, theme, driveAuthStatus } = get();
       const initialSyncStatus: SyncStatus =
@@ -984,10 +1028,13 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
 
     openBoard: async (id) => {
       if (get().activeBoardId === id && get().currentView === 'editor') return;
+      const seq = ++openBoardSeq;
+      activeInlineCommitter?.();
       await get().flushAutoSave();
       const record = await getBoard(id);
-      if (!record) return;
+      if (!record || seq !== openBoardSeq) return;
       clearAllEngineCaches();
+      void closeActivePdf();
 
       set({
         currentView: 'editor',
@@ -1019,6 +1066,7 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
       }
       const state = get();
       if (!state.activeBoardId || !state.hasUnsavedChanges) return;
+      const saveRevision = editRevision;
 
       const updated: BoardRecord = {
         id: state.activeBoardId,
@@ -1042,7 +1090,9 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
 
       await saveBoard(updated);
       set((curr) => ({
-        hasUnsavedChanges: false,
+        ...(curr.activeBoardId === updated.id && editRevision === saveRevision
+          ? { hasUnsavedChanges: false }
+          : {}),
         boards: [updated, ...curr.boards.filter((b) => b.id !== updated.id)],
       }));
 
@@ -1050,8 +1100,11 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
     },
 
     returnToGallery: async () => {
+      openBoardSeq++;
+      activeInlineCommitter?.();
       await get().flushAutoSave();
       clearAllEngineCaches();
+      void closeActivePdf();
       const boards = await listBoards();
       set({
         currentView: 'gallery',
@@ -1153,7 +1206,10 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
     },
 
     deleteBoard: async (id) => {
-      await deleteBoardRecord(id);
+      const { wasTombstoned } = await deleteBoardRecord(id);
+      if (!wasTombstoned) {
+        void cleanupOrphanedAssets();
+      }
       set((state) => ({
         boards: state.boards.filter((b) => b.id !== id),
       }));
@@ -1162,8 +1218,11 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
 
     importBoardArchive: async (archive, openAfterImport = true) => {
       if (openAfterImport) {
+        openBoardSeq++;
+        activeInlineCommitter?.();
         await get().flushAutoSave();
         clearAllEngineCaches();
+        void closeActivePdf();
       }
       const record = await createBoardRecord({
         title: archive.title,
@@ -1188,6 +1247,8 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
               activeBoardDriveFileId: record.driveFileId,
               activeBoardRemoteModifiedTime: record.remoteModifiedTime,
               activeBoardRemoteHeadRevisionId: record.remoteHeadRevisionId,
+              activeBoardPinned: record.pinned,
+              activeBoardTags: record.tags,
               hasUnsavedChanges: false,
               elements: record.elements,
               selectedIds: [],
@@ -1231,7 +1292,12 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
         if (activeTool === 'shape') {
           set({ openPopover: openPopover === 'shape' ? null : 'shape' });
         } else {
-          set({ activeTool: 'shape', openPopover: 'shape' });
+          set({
+            activeTool: 'shape',
+            openPopover: 'shape',
+            selectedIds: [],
+            editingElementId: null,
+          });
         }
         return;
       }
@@ -1247,11 +1313,23 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
     },
 
     setActiveShapeKind: (activeShapeKind) => {
-      set({ activeShapeKind, activeTool: 'shape', openPopover: null });
+      set({
+        activeShapeKind,
+        activeTool: 'shape',
+        openPopover: null,
+        selectedIds: [],
+        editingElementId: null,
+      });
     },
 
     setActiveStampId: (activeStampId) => {
-      set({ activeStampId, activeTool: 'stamp', openPopover: null });
+      set({
+        activeStampId,
+        activeTool: 'stamp',
+        openPopover: null,
+        selectedIds: [],
+        editingElementId: null,
+      });
     },
 
     insertPdfPage: async (pageNumber, worldCenter) => {
@@ -1728,15 +1806,40 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
       const { selectedIds, elements } = get();
       if (selectedIds.length === 0) return;
       const selectedSet = new Set(selectedIds);
-      const clones: CanvasElement[] = [];
+      const candidates = elements.filter((el) => selectedSet.has(el.id) && el.type !== 'eraser');
+      if (candidates.length === 0) return;
 
-      for (const el of elements) {
-        if (!selectedSet.has(el.id) || el.type === 'eraser') continue;
+      const idMap = new Map<string, string>();
+      for (const el of candidates) {
+        idMap.set(el.id, createElementId());
+      }
+      let nextFramePage = elements.reduce(
+        (maxPage, el) => (el.type === 'frame' ? Math.max(maxPage, el.pageNumber) : maxPage),
+        0
+      );
+
+      const clones: CanvasElement[] = [];
+      for (const el of candidates) {
         const clonedBase = {
           ...structuredClone(el),
-          id: createElementId(),
+          id: idMap.get(el.id)!,
           locked: false,
         } as CanvasElement;
+        if (clonedBase.type === 'frame') {
+          clonedBase.pageNumber = ++nextFramePage;
+        } else if (
+          clonedBase.type === 'shape' &&
+          (clonedBase.shape === 'line' || clonedBase.shape === 'arrow')
+        ) {
+          const mappedStart = clonedBase.startBinding
+            ? idMap.get(clonedBase.startBinding.elementId)
+            : undefined;
+          const mappedEnd = clonedBase.endBinding
+            ? idMap.get(clonedBase.endBinding.elementId)
+            : undefined;
+          clonedBase.startBinding = mappedStart ? { elementId: mappedStart } : undefined;
+          clonedBase.endBinding = mappedEnd ? { elementId: mappedEnd } : undefined;
+        }
         const offsetClone = elementRegistry.transform(clonedBase, {
           dx: 24,
           dy: 24,
@@ -1775,11 +1878,21 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
     },
 
     deleteSelected: () => {
-      const { selectedIds } = get();
+      const { selectedIds, elements } = get();
       if (selectedIds.length === 0) return;
-      const ids = new Set(selectedIds);
-      set({ selectedIds: [], editingElementId: null });
-      get().eraseElements(ids);
+      const selectedSet = new Set(selectedIds);
+      const erasableIds = new Set(
+        elements.filter((el) => selectedSet.has(el.id) && !el.locked).map((el) => el.id)
+      );
+      if (erasableIds.size === 0) return;
+      set((state) => ({
+        selectedIds: state.selectedIds.filter((id) => !erasableIds.has(id)),
+        editingElementId:
+          state.editingElementId && erasableIds.has(state.editingElementId)
+            ? null
+            : state.editingElementId,
+      }));
+      get().eraseElements(erasableIds);
     },
 
     bringSelectedToFront: () => {
@@ -1844,6 +1957,19 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
           const el = state.elements[i];
           if (ids.has(el.id)) {
             removed.push({ index: i, element: el });
+          } else if (
+            el.type === 'shape' &&
+            (el.shape === 'line' || el.shape === 'arrow') &&
+            ((el.startBinding && ids.has(el.startBinding.elementId)) ||
+              (el.endBinding && ids.has(el.endBinding.elementId)))
+          ) {
+            remaining.push({
+              ...el,
+              startBinding:
+                el.startBinding && ids.has(el.startBinding.elementId) ? undefined : el.startBinding,
+              endBinding:
+                el.endBinding && ids.has(el.endBinding.elementId) ? undefined : el.endBinding,
+            });
           } else {
             remaining.push(el);
           }
@@ -2196,12 +2322,17 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
     },
 
     toggleFormulasPanel: () => {
-      set((state) => ({
-        formulasPanelOpen: !state.formulasPanelOpen,
-        ...(state.formulasActiveTab === 'graph' && !state.formulasPanelOpen
-          ? { formulasActiveTab: 'derivatives' }
-          : {}),
-      }));
+      set((state) => {
+        if (state.formulasPanelOpen && state.formulasActiveTab === 'graph') {
+          return { formulasPanelOpen: true, formulasActiveTab: 'derivatives' };
+        }
+        return {
+          formulasPanelOpen: !state.formulasPanelOpen,
+          ...(state.formulasActiveTab === 'graph' && !state.formulasPanelOpen
+            ? { formulasActiveTab: 'derivatives' }
+            : {}),
+        };
+      });
     },
 
     openGraphPlotterTab: () => {

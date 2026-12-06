@@ -151,12 +151,19 @@ export const checklistElementHandler: ElementHandler<ChecklistElement> = {
   },
 
   transform(element: ChecklistElement, spec: TransformSpec): ChecklistElement {
-    const nextX = quantizeCoord(spec.originX + (element.x - spec.originX) * spec.scaleX + spec.dx);
-    const nextY = quantizeCoord(spec.originY + (element.y - spec.originY) * spec.scaleY + spec.dy);
     const nextW = quantizeCoord(Math.max(180, element.width * Math.abs(spec.scaleX)));
-    const nextH = quantizeCoord(
-      Math.max(computeChecklistHeight(element.items.length), element.height * Math.abs(spec.scaleY))
-    );
+    const minH = computeChecklistHeight(element.items.length);
+    const nextH = quantizeCoord(Math.max(minH, element.height * Math.abs(spec.scaleY)));
+    const appliedScaleX = element.width > 0 ? nextW / element.width : 1;
+    const appliedScaleY = element.height > 0 ? nextH / element.height : 1;
+    const nextX =
+      element.x < spec.originX
+        ? quantizeCoord(spec.originX - (spec.originX - element.x) * appliedScaleX + spec.dx)
+        : quantizeCoord(spec.originX + (element.x - spec.originX) * spec.scaleX + spec.dx);
+    const nextY =
+      element.y < spec.originY
+        ? quantizeCoord(spec.originY - (spec.originY - element.y) * appliedScaleY + spec.dy)
+        : quantizeCoord(spec.originY + (element.y - spec.originY) * spec.scaleY + spec.dy);
     return {
       ...element,
       x: nextX,

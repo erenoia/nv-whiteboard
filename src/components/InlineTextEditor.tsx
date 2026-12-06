@@ -3,13 +3,14 @@ import {
   CANVAS_SYSTEM_FONT_FAMILY,
   computeTextBounds,
   getStickyNoteFontSize,
+  resolveThemeColor,
   STICKY_PADDING,
   worldToScreen,
   type StickyNoteElement,
   type TextElement,
 } from '../engine';
 import { useTranslation } from '../i18n';
-import { useWhiteboardStore } from '../store/whiteboardStore';
+import { registerInlineTextCommitter, useWhiteboardStore } from '../store/whiteboardStore';
 import { processSuperscriptInputChange } from '../utils/mathFormat';
 
 export function InlineTextEditor() {
@@ -17,6 +18,7 @@ export function InlineTextEditor() {
   const editingElementId = useWhiteboardStore((s) => s.editingElementId);
   const elements = useWhiteboardStore((s) => s.elements);
   const camera = useWhiteboardStore((s) => s.camera);
+  const theme = useWhiteboardStore((s) => s.theme);
   const updateElements = useWhiteboardStore((s) => s.updateElements);
   const eraseElements = useWhiteboardStore((s) => s.eraseElements);
   const setEditingElementId = useWhiteboardStore((s) => s.setEditingElementId);
@@ -97,8 +99,12 @@ export function InlineTextEditor() {
     }, 10);
 
     const activeId = element.id;
+    registerInlineTextCommitter(() => {
+      commitDraftForId(activeId, latestDraftRef.current);
+    });
     return () => {
       window.clearTimeout(timer);
+      registerInlineTextCommitter(null);
       // Commit on unmount / outside canvas pointerdown before blur can be skipped
       commitDraftForId(activeId, latestDraftRef.current);
     };
@@ -195,7 +201,7 @@ export function InlineTextEditor() {
         fontSize: `${fontSizeWorld * camera.zoom}px`,
         lineHeight: 1.32,
         fontFamily: CANVAS_SYSTEM_FONT_FAMILY,
-        color: isSticky ? '#1F2937' : element.color,
+        color: isSticky ? '#1F2937' : resolveThemeColor(element.color, theme === 'dark'),
         backgroundColor: 'transparent',
         resize: 'none',
         overflow: isSticky ? 'auto' : 'hidden',

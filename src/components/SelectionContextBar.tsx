@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   BringToFront,
   Check,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   computeFrameBounds,
+  computeShapeBounds,
   computeStampBounds,
   computeTextBounds,
   SHAPE_COLOR_OPTIONS,
@@ -38,6 +39,7 @@ export function SelectionContextBar() {
   const { t } = useTranslation();
   const barRef = useRef<HTMLDivElement | null>(null);
   const [barWidth, setBarWidth] = useState(380);
+  const [frameTitleDraft, setFrameTitleDraft] = useState('');
   const elements = useWhiteboardStore((s) => s.elements);
   const selectedIds = useWhiteboardStore((s) => s.selectedIds);
   const editingElementId = useWhiteboardStore((s) => s.editingElementId);
@@ -61,6 +63,15 @@ export function SelectionContextBar() {
       setBarWidth(measured);
     }
   }, [selectionKey, editingElementId, barWidth]);
+
+  useEffect(() => {
+    if (selectedIds.length === 1) {
+      const f = elements.find((e) => e.id === selectedIds[0] && e.type === 'frame');
+      if (f && f.type === 'frame') {
+        setFrameTitleDraft(f.title);
+      }
+    }
+  }, [selectedIds, elements]);
 
   if (selectedIds.length === 0 || editingElementId !== null) return null;
 
@@ -285,7 +296,11 @@ export function SelectionContextBar() {
                   onClick={() => {
                     const updated = selected
                       .filter((sEl) => !sEl.locked)
-                      .map((sEl) => ({ ...sEl, strokeWidth: w }));
+                      .map((sEl) => {
+                        const next = { ...sEl, strokeWidth: w };
+                        next.bounds = computeShapeBounds(next);
+                        return next;
+                      });
                     updateElements(updated);
                   }}
                   className={`flex h-7 min-w-[26px] items-center justify-center rounded-lg px-1.5 text-xs font-semibold transition-colors ${
@@ -496,11 +511,23 @@ export function SelectionContextBar() {
         <>
           <input
             type="text"
-            value={(selected[0] as FrameElement).title}
+            value={frameTitleDraft}
             placeholder={t.selection.frameTitlePlaceholder}
-            onChange={(e) => {
+            onChange={(e) => setFrameTitleDraft(e.target.value)}
+            onBlur={() => {
               const f = selected[0] as FrameElement;
-              updateElements([{ ...f, title: e.target.value }]);
+              if (frameTitleDraft !== f.title) {
+                updateElements([{ ...f, title: frameTitleDraft }]);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                const f = selected[0] as FrameElement;
+                setFrameTitleDraft(f.title);
+                e.currentTarget.blur();
+              }
             }}
             className={`h-7 w-28 rounded-lg border px-2 text-xs outline-none focus:ring-2 focus:ring-blue-500/40 ${
               darkMode

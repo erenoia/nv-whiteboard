@@ -15,6 +15,7 @@ export function ColorWheelPicker({ color, darkMode, onChange }: ColorWheelPicker
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wheelCacheRef = useRef<HTMLCanvasElement | null>(null);
   const draggingWheelRef = useRef(false);
+  const editingHexRef = useRef(false);
 
   const [hsv, setHsv] = useState(() => hexToHsv(color));
   const [hexInput, setHexInput] = useState(color.toUpperCase());
@@ -22,7 +23,9 @@ export function ColorWheelPicker({ color, darkMode, onChange }: ColorWheelPicker
   // Sync internal HSV and hex text when external preset/slot color changes
   useEffect(() => {
     const normalized = color.toUpperCase();
-    setHexInput(normalized);
+    if (!editingHexRef.current) {
+      setHexInput(normalized);
+    }
     setHsv((prev) => {
       const currentHex = hsvToHex(prev.h, prev.s, prev.v);
       if (currentHex === normalized) return prev;
@@ -101,12 +104,12 @@ export function ColorWheelPicker({ color, darkMode, onChange }: ColorWheelPicker
     ctx.clearRect(0, 0, pxSize, pxSize);
     ctx.drawImage(cache, 0, 0);
 
-    // Apply value (brightness) dimming over the disc
+    // Softly dim the wheel (never completely black out) so colors remain pickable even from #000000
     if (hsv.v < 1) {
       ctx.save();
       ctx.beginPath();
       ctx.arc(pxSize / 2, pxSize / 2, pxSize / 2 - dpr, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(0, 0, 0, ${1 - hsv.v})`;
+      ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(0.6, (1 - hsv.v) * 0.6)})`;
       ctx.fill();
       ctx.restore();
     }
@@ -147,7 +150,7 @@ export function ColorWheelPicker({ color, darkMode, onChange }: ColorWheelPicker
     const s = Math.min(1, dist / radius);
     const h = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
 
-    const nextHsv = { h, s, v: hsv.v };
+    const nextHsv = { h, s, v: hsv.v <= 0.05 ? 1 : hsv.v };
     setHsv(nextHsv);
     const nextHex = hsvToHex(nextHsv.h, nextHsv.s, nextHsv.v);
     setHexInput(nextHex);
@@ -164,8 +167,9 @@ export function ColorWheelPicker({ color, darkMode, onChange }: ColorWheelPicker
 
   const handleHexChange = (raw: string) => {
     setHexInput(raw);
-    const valid = normalizeHex(raw);
-    if (valid) {
+    const cleaned = raw.trim().replace(/^#/, '');
+    if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+      const valid = `#${cleaned.toUpperCase()}`;
       setHsv(hexToHsv(valid));
       onChange(valid);
     }
@@ -203,6 +207,7 @@ export function ColorWheelPicker({ color, darkMode, onChange }: ColorWheelPicker
       {/* Brightness / Value slider */}
       <input
         type="range"
+        dir="ltr"
         min={0.05}
         max={1}
         step={0.01}
@@ -229,11 +234,25 @@ export function ColorWheelPicker({ color, darkMode, onChange }: ColorWheelPicker
           </span>
           <input
             type="text"
+            dir="ltr"
             value={hexInput}
             maxLength={7}
             spellCheck={false}
+            onFocus={() => {
+              editingHexRef.current = true;
+            }}
             onChange={(e) => handleHexChange(e.target.value)}
-            onBlur={() => setHexInput(color.toUpperCase())}
+            onBlur={() => {
+              editingHexRef.current = false;
+              const expanded = normalizeHex(hexInput);
+              if (expanded) {
+                setHsv(hexToHsv(expanded));
+                setHexInput(expanded);
+                onChange(expanded);
+              } else {
+                setHexInput(color.toUpperCase());
+              }
+            }}
             className={`w-full rounded-md border px-2 py-1 font-mono text-xs uppercase outline-none focus:ring-2 focus:ring-blue-500/40 ${
               darkMode
                 ? 'border-zinc-700 bg-zinc-800 text-zinc-100'

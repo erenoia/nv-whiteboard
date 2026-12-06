@@ -89,7 +89,9 @@ export function InkSettingsPopover({ slot, darkMode, onUpdate }: InkSettingsPopo
                   onClick={() => onUpdate({ color: preset.hex })}
                   className={`relative flex h-7 w-7 items-center justify-center rounded-full border transition-transform hover:scale-110 active:scale-95 ${
                     preset.hex === '#FFFFFF'
-                      ? 'border-zinc-300 dark:border-zinc-600'
+                      ? darkMode
+                        ? 'border-zinc-600'
+                        : 'border-zinc-300'
                       : 'border-black/10'
                   } ${
                     isSelected
@@ -235,6 +237,7 @@ export function InkSettingsPopover({ slot, darkMode, onUpdate }: InkSettingsPopo
             </div>
             <input
               type="range"
+              dir="ltr"
               min={0.1}
               max={1}
               step={0.01}

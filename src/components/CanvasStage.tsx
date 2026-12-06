@@ -27,6 +27,7 @@ import {
   type Point2D,
   type StrokeElement,
   type ToolContext,
+  type ToolId,
   type ToolInputPoint,
 } from '../engine';
 import { useTranslation } from '../i18n';
@@ -161,6 +162,7 @@ export function CanvasStage() {
   const activePointersRef = useRef<Map<number, TrackedPointer>>(new Map());
   const gestureModeRef = useRef<GestureMode>('idle');
   const activeToolPointerIdRef = useRef<number | null>(null);
+  const activeDragToolIdRef = useRef<ToolId | null>(null);
   const panLastRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const pinchPrevRef = useRef<{ midX: number; midY: number; dist: number } | null>(null);
   const spacePressedRef = useRef(false);
@@ -759,7 +761,33 @@ export function CanvasStage() {
     };
     registerImageReadyCallback(refreshReady);
     registerFormulaReadyCallback(refreshReady);
+    const cancelActiveToolGesture = () => {
+      if (gestureModeRef.current === 'tool') {
+        const dragTool = activeDragToolIdRef.current ?? useWhiteboardStore.getState().activeTool;
+        toolRegistry.get(dragTool)?.onPointerCancel(toolContextRef.current);
+        activeDragToolIdRef.current = null;
+        activeToolPointerIdRef.current = null;
+        gestureModeRef.current = 'idle';
+        setIsPanDragging(false);
+      }
+      isHighlighterDraggingRef.current = false;
+      isAreaEraserDraggingRef.current = false;
+    };
+
     const unsub = useWhiteboardStore.subscribe((state, prevState) => {
+      if (state.activeTool !== prevState.activeTool) {
+        if (gestureModeRef.current === 'tool') {
+          const dragTool = activeDragToolIdRef.current ?? prevState.activeTool;
+          toolRegistry.get(dragTool)?.onPointerCancel(toolContextRef.current);
+          activeDragToolIdRef.current = null;
+          activeToolPointerIdRef.current = null;
+          gestureModeRef.current = 'idle';
+          setIsPanDragging(false);
+          isHighlighterDraggingRef.current = false;
+          isAreaEraserDraggingRef.current = false;
+        }
+        toolRegistry.get(prevState.activeTool)?.clearCursor?.();
+      }
       if (
         state.elements !== prevState.elements ||
         state.camera !== prevState.camera ||
@@ -770,6 +798,7 @@ export function CanvasStage() {
       }
       scheduleRender();
     });
+    void cancelActiveToolGesture;
     scheduleRender();
     return () => {
       unsub();
@@ -816,19 +845,45 @@ export function CanvasStage() {
 
   // Keyboard shortcuts (Space to pan, Undo/Redo, Duplicate, Delete, Tool hotkeys)
   useEffect(() => {
-    const isEditingText = (target: EventTarget | null): boolean => {
+    const cancelDragForShortcut = () => {
+      if (gestureModeRef.current === 'tool') {
+        const dragTool = activeDragToolIdRef.current ?? useWhiteboardStore.getState().activeTool;
+        toolRegistry.get(dragTool)?.onPointerCancel(toolContextRef.current);
+        activeDragToolIdRef.current = null;
+        activeToolPointerIdRef.current = null;
+        gestureModeRef.current = 'idle';
+        setIsPanDragging(false);
+      }
+      isHighlighterDraggingRef.current = false;
+      isAreaEraserDraggingRef.current = false;
+    };
+
+    const isBlockingShortcutTarget = (target: EventTarget | null): boolean => {
+      if (useWhiteboardStore.getState().editingElementId !== null) return true;
       if (!(target instanceof HTMLElement)) return false;
       const tag = target.tagName;
-      return (
+      if (
         tag === 'INPUT' ||
         tag === 'TEXTAREA' ||
         tag === 'SELECT' ||
         target.isContentEditable
-      );
+      ) {
+        return true;
+      }
+      return Boolean(target.closest('[role="dialog"], [aria-modal="true"], [data-canvas-ui="modal"]'));
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditingText(e.target)) return;
+      if (e.key === 'Escape') {
+        const store = useWhiteboardStore.getState();
+        if (store.zenMode) {
+          e.preventDefault();
+          store.setZenMode(false);
+          return;
+        }
+      }
+
+      if (isBlockingShortcutTarget(e.target)) return;
 
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
@@ -843,6 +898,7 @@ export function CanvasStage() {
 
       if (mod && key === 'z') {
         e.preventDefault();
+        cancelDragForShortcut();
         if (e.shiftKey) {
           useWhiteboardStore.getState().redo();
         } else {
@@ -852,6 +908,7 @@ export function CanvasStage() {
       }
       if (mod && key === 'y') {
         e.preventDefault();
+        cancelDragForShortcut();
         useWhiteboardStore.getState().redo();
         return;
       }
@@ -870,32 +927,42 @@ export function CanvasStage() {
         const store = useWhiteboardStore.getState();
         if (store.selectedIds.length > 0) {
           e.preventDefault();
+          cancelDragForShortcut();
           store.deleteSelected();
         }
         return;
       }
 
-      if (e.key === 'Escape') {
-        const store = useWhiteboardStore.getState();
-        if (store.zenMode) {
-          e.preventDefault();
-          store.setZenMode(false);
-          return;
-        }
-      }
-
       if (!mod && !e.altKey) {
         const store = useWhiteboardStore.getState();
-        if (key === 'v') store.selectTool('select');
-        else if (key === '1') store.selectTool('pen-1');
-        else if (key === '2') store.selectTool('pen-2');
-        else if (key === '3') store.selectTool('pen-3');
-        else if (key === '4') store.selectTool('highlighter');
-        else if (key === 'e') store.selectTool('eraser');
-        else if (key === 'n') store.selectTool('sticky-note');
-        else if (key === 't') store.selectTool('text');
-        else if (key === 'h') store.selectTool('pan');
-        else if (key === 'f') {
+        if (key === 'v') {
+          cancelDragForShortcut();
+          store.selectTool('select');
+        } else if (key === '1') {
+          cancelDragForShortcut();
+          store.selectTool('pen-1');
+        } else if (key === '2') {
+          cancelDragForShortcut();
+          store.selectTool('pen-2');
+        } else if (key === '3') {
+          cancelDragForShortcut();
+          store.selectTool('pen-3');
+        } else if (key === '4') {
+          cancelDragForShortcut();
+          store.selectTool('highlighter');
+        } else if (key === 'e') {
+          cancelDragForShortcut();
+          store.selectTool('eraser');
+        } else if (key === 'n') {
+          cancelDragForShortcut();
+          store.selectTool('sticky-note');
+        } else if (key === 't') {
+          cancelDragForShortcut();
+          store.selectTool('text');
+        } else if (key === 'h') {
+          cancelDragForShortcut();
+          store.selectTool('pan');
+        } else if (key === 'f') {
           e.preventDefault();
           const { width, height } = viewportRef.current;
           store.fitToContent(width, height);
@@ -936,6 +1003,7 @@ export function CanvasStage() {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (isHighlighterDraggingRef.current || isAreaEraserDraggingRef.current) return;
       const rect = canvas.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
@@ -1032,7 +1100,9 @@ export function CanvasStage() {
   };
 
   const getPinchMetrics = () => {
-    const pts = Array.from(activePointersRef.current.values());
+    const pts = Array.from(activePointersRef.current.values()).filter(
+      (p) => p.pointerType === 'touch'
+    );
     if (pts.length < 2) return null;
     const [a, b] = pts;
     return {
@@ -1046,7 +1116,30 @@ export function CanvasStage() {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    const hadOpenMenu =
+      useWhiteboardStore.getState().openPopover !== null ||
+      document.querySelector('[data-dismiss-on-canvas-click="true"]') !== null;
     useWhiteboardStore.getState().closePopover();
+    if (hadOpenMenu) {
+      gestureModeRef.current = 'wait-release';
+      return;
+    }
+
+    if (e.pointerType === 'pen') {
+      lastPenActiveAtRef.current = Date.now();
+    }
+
+    const hasActivePen = Array.from(activePointersRef.current.values()).some(
+      (p) => p.pointerType === 'pen'
+    );
+    if (
+      e.pointerType === 'touch' &&
+      (hasActivePen ||
+        (activePointersRef.current.size === 0 &&
+          Date.now() - lastPenActiveAtRef.current < PALM_REJECTION_COOLDOWN_MS))
+    ) {
+      return;
+    }
 
     const rect = canvas.getBoundingClientRect();
     const sx = e.clientX - rect.left;
@@ -1064,16 +1157,19 @@ export function CanvasStage() {
       // Some synthetic events may not support capture
     }
 
-    if (e.pointerType === 'pen') {
-      lastPenActiveAtRef.current = Date.now();
-    }
+    const touchCount = Array.from(activePointersRef.current.values()).filter(
+      (p) => p.pointerType === 'touch'
+    ).length;
 
     // Two or more simultaneous touches -> two-finger pan & pinch-to-zoom (always allowed)
-    if (activePointersRef.current.size >= 2) {
+    if (touchCount >= 2) {
       if (gestureModeRef.current === 'tool') {
-        const currentToolId = useWhiteboardStore.getState().activeTool;
-        toolRegistry.get(currentToolId)?.onPointerCancel(toolContextRef.current);
+        const dragTool = activeDragToolIdRef.current ?? useWhiteboardStore.getState().activeTool;
+        toolRegistry.get(dragTool)?.onPointerCancel(toolContextRef.current);
+        activeDragToolIdRef.current = null;
         activeToolPointerIdRef.current = null;
+        isHighlighterDraggingRef.current = false;
+        isAreaEraserDraggingRef.current = false;
       }
       gestureModeRef.current = 'pinch';
       pinchPrevRef.current = getPinchMetrics();
@@ -1090,18 +1186,18 @@ export function CanvasStage() {
       return;
     }
 
-    // Stylus palm rejection: ignore single-finger touch ink within 500ms of stylus activity
-    if (
-      e.pointerType === 'touch' &&
-      Date.now() - lastPenActiveAtRef.current < PALM_REJECTION_COOLDOWN_MS
-    ) {
-      return;
-    }
-
     const isMiddleMouse = e.button === 1;
     const isSpacePan = spacePressedRef.current && e.button === 0;
     if (isMiddleMouse || isSpacePan) {
       e.preventDefault();
+      if (gestureModeRef.current === 'tool') {
+        const dragTool = activeDragToolIdRef.current ?? useWhiteboardStore.getState().activeTool;
+        toolRegistry.get(dragTool)?.onPointerCancel(toolContextRef.current);
+        activeDragToolIdRef.current = null;
+        activeToolPointerIdRef.current = null;
+        isHighlighterDraggingRef.current = false;
+        isAreaEraserDraggingRef.current = false;
+      }
       gestureModeRef.current = 'pan';
       panLastRef.current = { x: sx, y: sy };
       setIsPanDragging(true);
@@ -1118,6 +1214,7 @@ export function CanvasStage() {
 
     gestureModeRef.current = 'tool';
     activeToolPointerIdRef.current = e.pointerId;
+    activeDragToolIdRef.current = currentToolId;
     if (currentToolId === 'pan') {
       setIsPanDragging(true);
     }
@@ -1188,12 +1285,14 @@ export function CanvasStage() {
 
     if (mode === 'tool') {
       if (activeToolPointerIdRef.current !== e.pointerId) return;
+      const dragHandler = toolRegistry.get(activeDragToolIdRef.current ?? currentToolId);
+      if (!dragHandler) return;
       const coalesced = e.nativeEvent.getCoalescedEvents?.();
       const events = coalesced && coalesced.length > 0 ? coalesced : [e.nativeEvent];
       const mapped = events.map((ev) =>
         toToolInput(ev.clientX, ev.clientY, ev.pressure, ev.pointerType, e.shiftKey)
       );
-      handler.onPointerMove(mapped, toolContextRef.current);
+      dragHandler.onPointerMove(mapped, toolContextRef.current);
       return;
     }
 
@@ -1246,8 +1345,8 @@ export function CanvasStage() {
     }
 
     if (mode === 'tool' && activeToolPointerIdRef.current === e.pointerId) {
-      const currentToolId = useWhiteboardStore.getState().activeTool;
-      const handler = toolRegistry.get(currentToolId);
+      const targetToolId = activeDragToolIdRef.current ?? useWhiteboardStore.getState().activeTool;
+      const handler = toolRegistry.get(targetToolId);
       if (handler) {
         if (cancelled) {
           handler.onPointerCancel(toolContextRef.current);
@@ -1258,6 +1357,7 @@ export function CanvasStage() {
           );
         }
       }
+      activeDragToolIdRef.current = null;
       activeToolPointerIdRef.current = null;
       gestureModeRef.current = 'idle';
       setIsPanDragging(false);

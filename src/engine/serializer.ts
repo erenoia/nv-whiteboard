@@ -39,7 +39,8 @@ export function deserializeBoard(payload: unknown): CanvasElement[] {
         item.type === 'formula' ||
         item.type === 'graph' ||
         item.type === 'frame' ||
-        item.type === 'image')
+        item.type === 'image' ||
+        item.type === 'checklist')
     ) {
       result.push(item as CanvasElement);
     }

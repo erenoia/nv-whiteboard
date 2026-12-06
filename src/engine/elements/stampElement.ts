@@ -84,10 +84,27 @@ export const stampElementHandler: ElementHandler<StampElement> = {
   },
 
   transform(element: StampElement, spec: TransformSpec): StampElement {
-    const nx = quantizeCoord(spec.originX + (element.x - spec.originX) * spec.scaleX + spec.dx);
-    const ny = quantizeCoord(spec.originY + (element.y - spec.originY) * spec.scaleY + spec.dy);
-    const nw = quantizeCoord(Math.max(24, element.width * Math.abs(spec.scaleX)));
-    const nh = quantizeCoord(Math.max(24, element.height * Math.abs(spec.scaleY)));
+    const rad = ((element.rotation || 0) * Math.PI) / 180;
+    const cosSq = Math.cos(rad) ** 2;
+    const sinSq = Math.sin(rad) ** 2;
+    const rawLocalScaleX = cosSq * Math.abs(spec.scaleX) + sinSq * Math.abs(spec.scaleY);
+    const rawLocalScaleY = sinSq * Math.abs(spec.scaleX) + cosSq * Math.abs(spec.scaleY);
+
+    const nw = quantizeCoord(Math.max(24, element.width * rawLocalScaleX));
+    const nh = quantizeCoord(Math.max(24, element.height * rawLocalScaleY));
+
+    const appliedLocalX = element.width > 0 ? nw / element.width : 1;
+    const appliedLocalY = element.height > 0 ? nh / element.height : 1;
+    const appliedWorldScaleX = cosSq * appliedLocalX + sinSq * appliedLocalY;
+    const appliedWorldScaleY = sinSq * appliedLocalX + cosSq * appliedLocalY;
+
+    const cx = element.x + element.width / 2;
+    const cy = element.y + element.height / 2;
+    const ncx = spec.originX + (cx - spec.originX) * appliedWorldScaleX + spec.dx;
+    const ncy = spec.originY + (cy - spec.originY) * appliedWorldScaleY + spec.dy;
+    const nx = quantizeCoord(ncx - nw / 2);
+    const ny = quantizeCoord(ncy - nh / 2);
+
     const next: StampElement = {
       ...element,
       x: nx,

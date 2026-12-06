@@ -23,7 +23,7 @@ export const imageElementHandler: ElementHandler<ImageElement> = {
 
   render(ctx: CanvasRenderingContext2D, element: ImageElement, context: RenderContext): void {
     const { x, y, width, height, assetId } = element;
-    const bitmap = getCachedImageBitmap(assetId);
+    const bitmap = context.imageBitmaps?.get(assetId) ?? getCachedImageBitmap(assetId);
 
     if (bitmap) {
       ctx.save();

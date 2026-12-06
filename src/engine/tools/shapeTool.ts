@@ -134,7 +134,8 @@ export class ShapeTool implements ToolHandler {
       const endPt: Point2D = [finalShape.x2 ?? pt.worldX, finalShape.y2 ?? pt.worldY];
       const startTarget = findBindingTarget(this.startWorld, elements);
       const endTarget = findBindingTarget(endPt, elements);
-      if (startTarget || endTarget) {
+      const sameElementDraw = Boolean(startTarget && endTarget && startTarget.id === endTarget.id);
+      if (!sameElementDraw && (startTarget || endTarget)) {
         const distinctEnd = endTarget && endTarget.id !== startTarget?.id ? endTarget : null;
         let x1 = finalShape.x;
         let y1 = finalShape.y;

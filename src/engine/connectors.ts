@@ -9,6 +9,9 @@ export function isConnectorTarget(el: CanvasElement): boolean {
   if (el.type === 'stroke' || el.type === 'highlighter' || el.type === 'eraser' || el.type === 'frame') {
     return false;
   }
+  if (el.type === 'image' && el.locked) {
+    return false;
+  }
   if (el.type === 'shape' && (el.shape === 'line' || el.shape === 'arrow')) {
     return false;
   }

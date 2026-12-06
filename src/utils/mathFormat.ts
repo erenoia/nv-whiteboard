@@ -15,6 +15,7 @@ const SUPERSCRIPT_MAP: Record<string, string> = {
   '(': '⁽',
   ')': '⁾',
   '=': '⁼',
+  '/': '⁄',
   a: 'ᵃ',
   b: 'ᵇ',
   c: 'ᶜ',
@@ -127,6 +128,12 @@ export function mapCharInSuperscriptMode(
     }
     return { inserted: ')', stayInSupMode: false };
   }
+  if (ch === '/') {
+    if (openParenDepth > 0) {
+      return { inserted: '⁄', stayInSupMode: true };
+    }
+    return { inserted: '/', stayInSupMode: false };
+  }
   const mapped = SUPERSCRIPT_MAP[ch] ?? SUPERSCRIPT_MAP[ch.toLowerCase()];
   if (mapped && ch !== '=') {
     return { inserted: mapped, stayInSupMode: true };
@@ -181,10 +188,10 @@ export function processSuperscriptInputChange(params: {
   if (supMode && cursor > 0) {
     const prevCh = nextValue[cursor - 1];
     const keep = SUPERSCRIPT_REVERSE_MAP[prevCh] !== undefined;
-    return { value: nextValue, nextCursor: selectionStart, nextSupMode: keep };
+    return { value: nextValue, nextCursor: null, nextSupMode: keep };
   }
 
-  return { value: nextValue, nextCursor: selectionStart, nextSupMode: false };
+  return { value: nextValue, nextCursor: null, nextSupMode: false };
 }
 
 /**
@@ -242,11 +249,18 @@ export function normalizeLatexDelimiters(markdown: string): string {
         return trimmed ? `\n\n$$\n${trimmed}\n$$\n\n` : '';
       });
 
-      // Wrap bare LaTeX environments (\begin{aligned}...\end{aligned}, cases, matrices) if not already in $$
-      text = text.replace(
-        /(?<!\$\$\s*)(\\begin\{(aligned|align\*?|cases|pmatrix|bmatrix|matrix)\}[\s\S]*?\\end\{\2\})(?!\s*\$\$)/g,
-        (_match, block: string) => `\n\n$$\n${block.trim()}\n$$\n\n`
-      );
+      // Wrap bare LaTeX environments (\begin{aligned}...\end{aligned}, cases, matrices) outside existing $$...$$ blocks
+      text = text
+        .split(/(\$\$[\s\S]*?\$\$)/g)
+        .map((chunk, idx) =>
+          idx % 2 === 1
+            ? chunk
+            : chunk.replace(
+                /(\\begin\{(aligned|align\*?|cases|pmatrix|bmatrix|matrix)\}[\s\S]*?\\end\{\2\})/g,
+                (_match, block: string) => `\n\n$$\n${block.trim()}\n$$\n\n`
+              )
+        )
+        .join('');
 
       // Brace unbraced multi-char negative/digit exponents inside math spans (e.g. $10^-6$ -> $10^{-6}$)
       text = text.replace(/(\$[^$\n]+\$|\$\$[\s\S]*?\$\$)/g, (mathSpan) =>

@@ -64,7 +64,7 @@ export function PwaUpdateBanner() {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
     }
-    window.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', triggerCheck);
 
     return () => {
@@ -72,7 +72,7 @@ export function PwaUpdateBanner() {
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
       }
-      window.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', triggerCheck);
     };
   }, []);

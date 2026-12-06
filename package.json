@@ -9,9 +9,13 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "android:sync": "npm run build && cap sync android",
+    "android:open": "cap open android"
   },
   "dependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/core": "^9.1.0",
     "fuse.js": "^7.5.0",
     "idb": "^8.0.4",
     "jspdf": "^4.2.1",
@@ -28,6 +32,7 @@
     "zustand": "^5.0.5"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.0",
     "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "^4.1.4",
     "@types/katex": "^0.16.8",

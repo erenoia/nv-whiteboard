@@ -240,7 +240,7 @@ export function FloatingToolbar() {
       ? t.tools.highlighter
       : format(t.tools.penSlot, { n: index + 1 });
 
-  const iconBtnBase = `relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500`;
+  const iconBtnBase = `relative flex h-8 w-8 shrink-0 sm:h-9 sm:w-9 items-center justify-center rounded-xl transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500`;
   const inactiveBtn = darkMode
     ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white active:scale-95'
     : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 active:scale-95';
@@ -355,6 +355,8 @@ export function FloatingToolbar() {
   };
   const ActiveShapeIcon = shapeIcons[activeShapeKind] ?? Square;
 
+  const openInkSlotId = PEN_SLOT_IDS.find((id) => openPopover === id) ?? null;
+
   return (
     <div
       ref={toolbarRef}
@@ -362,6 +364,261 @@ export function FloatingToolbar() {
       className="pointer-events-auto fixed left-1/2 z-30 -translate-x-1/2"
       onPointerDown={(e) => e.stopPropagation()}
     >
+      {/* Popovers rendered outside the horizontally scrollable <nav> so overflow-x-auto never clips them */}
+      {openInkSlotId && (
+        <div className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2">
+          <InkSettingsPopover
+            slot={inkSlots[openInkSlotId]}
+            darkMode={darkMode}
+            onUpdate={(patch) => updateInkSlot(openInkSlotId, patch)}
+          />
+        </div>
+      )}
+
+      {isEraserPopoverOpen && (
+        <div className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2">
+          <EraserSettingsPopover
+            mode={eraserMode}
+            size={eraserSize}
+            darkMode={darkMode}
+            onModeChange={setEraserMode}
+            onSizeChange={setEraserSize}
+          />
+        </div>
+      )}
+
+      {isShapePopoverOpen && (
+        <div
+          className={`absolute bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl ${
+            darkMode
+              ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+              : 'border-zinc-200/90 bg-white/95 text-zinc-800'
+          }`}
+        >
+          {(['rect', 'ellipse', 'triangle', 'line', 'arrow'] as const).map((kind) => {
+            const Icon = shapeIcons[kind];
+            const label = t.shapes[kind];
+            const isSelected = activeShapeKind === kind;
+            return (
+              <button
+                key={kind}
+                type="button"
+                title={label}
+                aria-label={label}
+                aria-pressed={isSelected}
+                onClick={() => {
+                  setActiveShapeKind(kind);
+                  closePopover();
+                }}
+                className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
+                  isSelected ? activeBtn : inactiveBtn
+                }`}
+              >
+                <Icon className="h-[18px] w-[18px]" />
+              </button>
+            );
+          })}
+          <div
+            className={`mx-0.5 h-5 w-px ${darkMode ? 'bg-zinc-700' : 'bg-zinc-200'}`}
+            aria-hidden="true"
+          />
+          <button
+            type="button"
+            title={t.pinnableTools.stamps}
+            aria-label={t.pinnableTools.stamps}
+            onClick={() => togglePopover('stamps')}
+            className={`flex h-9 items-center gap-1 rounded-xl px-2 text-xs font-medium transition-colors ${inactiveBtn}`}
+          >
+            <Shapes className="h-4 w-4" />
+            <span className="hidden sm:inline">{t.pinnableTools.stamps}</span>
+          </button>
+        </div>
+      )}
+
+      {isA4FramePopoverOpen && (
+        <div
+          className={`absolute bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl ${
+            darkMode
+              ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+              : 'border-zinc-200/90 bg-white/95 text-zinc-800'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => placeA4Frame('portrait')}
+            className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${inactiveBtn}`}
+          >
+            <Frame className="h-3.5 w-3.5" />
+            <span>{t.a4Frame.portrait}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => placeA4Frame('landscape')}
+            className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${inactiveBtn}`}
+          >
+            <Frame className="h-3.5 w-3.5 rotate-90" />
+            <span>{t.a4Frame.landscape}</span>
+          </button>
+        </div>
+      )}
+
+      {isStampsPopoverOpen && (
+        <div className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2">
+          <StampsPopover
+            darkMode={darkMode}
+            activeStampId={activeStampId}
+            activeToolIsStamp={activeTool === 'stamp'}
+            onSelectStamp={(id) => setActiveStampId(id)}
+          />
+        </div>
+      )}
+
+      {isMoreToolsOpen && (
+        <div
+          className={`absolute bottom-14 left-1/2 z-40 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 overflow-x-hidden rounded-2xl border p-2 shadow-xl backdrop-blur-xl ${
+            darkMode
+              ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+              : 'border-zinc-200/90 bg-white/95 text-zinc-800'
+          }`}
+        >
+          <div className="mb-1.5 flex items-center justify-between px-2 pt-0.5">
+            <span className="text-xs font-semibold">{t.pinnableTools.title}</span>
+            <span
+              className={`text-[11px] font-medium tabular-nums ${
+                darkMode ? 'text-zinc-400' : 'text-zinc-500'
+              }`}
+            >
+              {format(t.pinnableTools.pinnedCounter, {
+                count: visiblePinnedTools.length,
+                max: maxPinned,
+              })}
+            </span>
+          </div>
+
+          <div className="max-h-72 space-y-1 overflow-x-hidden overflow-y-auto pr-0.5">
+            {PINNABLE_TOOLS.map((def) => {
+              const meta = pinnableMeta[def.id];
+              const Icon = meta.Icon;
+              const isPinned = pinnedTools.includes(def.id);
+              const pinDisabled = !isPinned && atPinLimit;
+              return (
+                <div
+                  key={def.id}
+                  className={`flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 transition-colors ${
+                    meta.active
+                      ? darkMode
+                        ? 'bg-blue-500/15 text-blue-300'
+                        : 'bg-blue-50 text-blue-700'
+                      : darkMode
+                        ? 'hover:bg-zinc-800/80'
+                        : 'hover:bg-zinc-100/80'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      meta.onToggle();
+                      if (def.id !== 'stamps' && def.id !== 'a4-frame') {
+                        closePopover();
+                      }
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-start"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-medium leading-tight">{meta.label}</div>
+                      <div
+                        className={`truncate text-[11px] ${
+                          darkMode ? 'text-zinc-400' : 'text-zinc-500'
+                        }`}
+                      >
+                        {meta.desc}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={pinDisabled}
+                    title={
+                      pinDisabled
+                        ? t.pinnableTools.limitReached
+                        : isPinned
+                          ? t.pinnableTools.unpin
+                          : t.pinnableTools.pin
+                    }
+                    aria-label={isPinned ? t.pinnableTools.unpin : t.pinnableTools.pin}
+                    aria-pressed={isPinned}
+                    onClick={() => togglePinTool(def.id, maxPinned)}
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                      pinDisabled
+                        ? 'cursor-not-allowed opacity-35'
+                        : isPinned
+                          ? darkMode
+                            ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500/30'
+                            : 'bg-blue-100 text-blue-600 hover:bg-blue-200/80'
+                          : darkMode
+                            ? 'text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100'
+                            : 'text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700'
+                    }`}
+                  >
+                    {isPinned ? (
+                      <Pin className="h-3.5 w-3.5 fill-current" />
+                    ) : (
+                      <PinOff className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {confirmClearOpen && (
+        <div
+          role="dialog"
+          aria-label={t.clearConfirm.title}
+          className={`absolute bottom-14 right-0 z-40 w-60 rounded-2xl border p-3.5 shadow-xl backdrop-blur-xl ${
+            darkMode
+              ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+              : 'border-zinc-200/90 bg-white/95 text-zinc-800'
+          }`}
+        >
+          <p className="text-sm font-semibold">{t.clearConfirm.title}</p>
+          <p
+            className={`mt-1 text-xs leading-relaxed ${
+              darkMode ? 'text-zinc-400' : 'text-zinc-500'
+            }`}
+          >
+            {t.clearConfirm.description}
+          </p>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmClearOpen(false)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                darkMode
+                  ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
+                  : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+              }`}
+            >
+              {t.clearConfirm.cancel}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                clearBoard();
+                setConfirmClearOpen(false);
+              }}
+              className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-red-700"
+            >
+              {t.clearConfirm.confirm}
+            </button>
+          </div>
+        </div>
+      )}
+
       <nav
         aria-label={t.aria.toolbar}
         className={`flex max-w-[calc(100vw-1rem)] flex-nowrap items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-2xl border px-1.5 py-1 shadow-lg backdrop-blur-xl transition-colors sm:gap-1 sm:px-2 ${
@@ -393,16 +650,7 @@ export function FloatingToolbar() {
           const label = slotLabel(slotId, index);
 
           return (
-            <div key={slotId} className="relative">
-              {isPopoverOpen && (
-                <div className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2">
-                  <InkSettingsPopover
-                    slot={slot}
-                    darkMode={darkMode}
-                    onUpdate={(patch) => updateInkSlot(slotId, patch)}
-                  />
-                </div>
-              )}
+            <div key={slotId} className="relative shrink-0">
 
               <button
                 type="button"
@@ -439,19 +687,7 @@ export function FloatingToolbar() {
         })}
 
         {/* Dual-Mode Eraser */}
-        <div className="relative">
-          {isEraserPopoverOpen && (
-            <div className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2">
-              <EraserSettingsPopover
-                mode={eraserMode}
-                size={eraserSize}
-                darkMode={darkMode}
-                onModeChange={setEraserMode}
-                onSizeChange={setEraserSize}
-              />
-            </div>
-          )}
-
+        <div className="relative shrink-0">
           <button
             type="button"
             title={t.tools.eraser}
@@ -505,55 +741,7 @@ export function FloatingToolbar() {
         </button>
 
         {/* Shapes */}
-        <div className="relative">
-          {isShapePopoverOpen && (
-            <div
-              className={`absolute bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl ${
-                darkMode
-                  ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
-                  : 'border-zinc-200/90 bg-white/95 text-zinc-800'
-              }`}
-            >
-              {(['rect', 'ellipse', 'triangle', 'line', 'arrow'] as const).map((kind) => {
-                const Icon = shapeIcons[kind];
-                const label = t.shapes[kind];
-                const isSelected = activeShapeKind === kind;
-                return (
-                  <button
-                    key={kind}
-                    type="button"
-                    title={label}
-                    aria-label={label}
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      setActiveShapeKind(kind);
-                      closePopover();
-                    }}
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                      isSelected ? activeBtn : inactiveBtn
-                    }`}
-                  >
-                    <Icon className="h-[18px] w-[18px]" />
-                  </button>
-                );
-              })}
-              <div
-                className={`mx-0.5 h-5 w-px ${darkMode ? 'bg-zinc-700' : 'bg-zinc-200'}`}
-                aria-hidden="true"
-              />
-              <button
-                type="button"
-                title={t.pinnableTools.stamps}
-                aria-label={t.pinnableTools.stamps}
-                onClick={() => togglePopover('stamps')}
-                className={`flex h-9 items-center gap-1 rounded-xl px-2 text-xs font-medium transition-colors ${inactiveBtn}`}
-              >
-                <Shapes className="h-4 w-4" />
-                <span className="hidden sm:inline">{t.pinnableTools.stamps}</span>
-              </button>
-            </div>
-          )}
-
+        <div className="relative shrink-0">
           <button
             type="button"
             title={t.tools.shape}
@@ -625,147 +813,7 @@ export function FloatingToolbar() {
         })}
 
         {/* More Tools Tray (+ button with Pin toggles) */}
-        <div className="relative">
-          {isA4FramePopoverOpen && (
-            <div
-              className={`absolute bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl ${
-                darkMode
-                  ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
-                  : 'border-zinc-200/90 bg-white/95 text-zinc-800'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => placeA4Frame('portrait')}
-                className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${inactiveBtn}`}
-              >
-                <Frame className="h-3.5 w-3.5" />
-                <span>{t.a4Frame.portrait}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => placeA4Frame('landscape')}
-                className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${inactiveBtn}`}
-              >
-                <Frame className="h-3.5 w-3.5 rotate-90" />
-                <span>{t.a4Frame.landscape}</span>
-              </button>
-            </div>
-          )}
-
-          {isStampsPopoverOpen && (
-            <div className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2">
-              <StampsPopover
-                darkMode={darkMode}
-                activeStampId={activeStampId}
-                activeToolIsStamp={activeTool === 'stamp'}
-                onSelectStamp={(id) => setActiveStampId(id)}
-              />
-            </div>
-          )}
-
-          {isMoreToolsOpen && (
-            <div
-              className={`absolute bottom-14 left-1/2 z-40 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 overflow-x-hidden rounded-2xl border p-2 shadow-xl backdrop-blur-xl ${
-                darkMode
-                  ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
-                  : 'border-zinc-200/90 bg-white/95 text-zinc-800'
-              }`}
-            >
-              <div className="mb-1.5 flex items-center justify-between px-2 pt-0.5">
-                <span className="text-xs font-semibold">{t.pinnableTools.title}</span>
-                <span
-                  className={`text-[11px] font-medium tabular-nums ${
-                    darkMode ? 'text-zinc-400' : 'text-zinc-500'
-                  }`}
-                >
-                  {format(t.pinnableTools.pinnedCounter, {
-                    count: visiblePinnedTools.length,
-                    max: maxPinned,
-                  })}
-                </span>
-              </div>
-
-              <div className="max-h-72 space-y-1 overflow-x-hidden overflow-y-auto pr-0.5">
-                {PINNABLE_TOOLS.map((def) => {
-                  const meta = pinnableMeta[def.id];
-                  const Icon = meta.Icon;
-                  const isPinned = pinnedTools.includes(def.id);
-                  const pinDisabled = !isPinned && atPinLimit;
-                  return (
-                    <div
-                      key={def.id}
-                      className={`flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 transition-colors ${
-                        meta.active
-                          ? darkMode
-                            ? 'bg-blue-500/15 text-blue-300'
-                            : 'bg-blue-50 text-blue-700'
-                          : darkMode
-                            ? 'hover:bg-zinc-800/80'
-                            : 'hover:bg-zinc-100/80'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          meta.onToggle();
-                          if (def.id !== 'stamps' && def.id !== 'a4-frame') {
-                            closePopover();
-                          }
-                        }}
-                        className="flex min-w-0 flex-1 items-center gap-2.5 text-start"
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-medium leading-tight">{meta.label}</div>
-                          <div
-                            className={`truncate text-[11px] ${
-                              darkMode ? 'text-zinc-400' : 'text-zinc-500'
-                            }`}
-                          >
-                            {meta.desc}
-                          </div>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={pinDisabled}
-                        title={
-                          pinDisabled
-                            ? t.pinnableTools.limitReached
-                            : isPinned
-                              ? t.pinnableTools.unpin
-                              : t.pinnableTools.pin
-                        }
-                        aria-label={isPinned ? t.pinnableTools.unpin : t.pinnableTools.pin}
-                        aria-pressed={isPinned}
-                        onClick={() => togglePinTool(def.id, maxPinned)}
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
-                          pinDisabled
-                            ? 'cursor-not-allowed opacity-35'
-                            : isPinned
-                              ? darkMode
-                                ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500/30'
-                                : 'bg-blue-100 text-blue-600 hover:bg-blue-200/80'
-                              : darkMode
-                                ? 'text-zinc-400 hover:bg-zinc-700 hover:text-zinc-100'
-                                : 'text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700'
-                        }`}
-                      >
-                        {isPinned ? (
-                          <Pin className="h-3.5 w-3.5 fill-current" />
-                        ) : (
-                          <PinOff className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
+        <div className="relative shrink-0">
           <button
             type="button"
             title={t.tools.moreTools}
@@ -833,51 +881,7 @@ export function FloatingToolbar() {
         </button>
 
         {/* Clear Board with inline confirmation popover */}
-        <div className="relative">
-          {confirmClearOpen && (
-            <div
-              role="dialog"
-              aria-label={t.clearConfirm.title}
-              className={`absolute bottom-14 right-0 z-40 w-60 rounded-2xl border p-3.5 shadow-xl backdrop-blur-xl ${
-                darkMode
-                  ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
-                  : 'border-zinc-200/90 bg-white/95 text-zinc-800'
-              }`}
-            >
-              <p className="text-sm font-semibold">{t.clearConfirm.title}</p>
-              <p
-                className={`mt-1 text-xs leading-relaxed ${
-                  darkMode ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
-              >
-                {t.clearConfirm.description}
-              </p>
-              <div className="mt-3 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmClearOpen(false)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-                    darkMode
-                      ? 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'
-                      : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
-                  }`}
-                >
-                  {t.clearConfirm.cancel}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearBoard();
-                    setConfirmClearOpen(false);
-                  }}
-                  className="rounded-lg bg-red-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-red-700"
-                >
-                  {t.clearConfirm.confirm}
-                </button>
-              </div>
-            </div>
-          )}
-
+        <div className="relative shrink-0">
           <button
             type="button"
             title={t.tools.clearBoard}

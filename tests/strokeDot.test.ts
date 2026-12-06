@@ -28,4 +28,19 @@ describe('Single-tap dot strokes', () => {
     expect(svg).toContain('<circle cx="200.00" cy="200.00"');
     expect(svg).not.toContain('<path');
   });
+
+  it('preserves true world radius for size=1 dots without inflating to 2px', () => {
+    const tinyDot: StrokeElement = {
+      id: 'dot-tiny',
+      type: 'stroke',
+      color: '#111827',
+      size: 1,
+      opacity: 1,
+      points: [[100, 100, 0.5]],
+      bounds: computeStrokeBounds([[100, 100, 0.5]], 1),
+    };
+
+    const svg = exportBoardSvgString([tinyDot], { theme: 'light' });
+    expect(svg).toContain('<circle cx="100.00" cy="100.00" r="0.49"');
+  });
 });

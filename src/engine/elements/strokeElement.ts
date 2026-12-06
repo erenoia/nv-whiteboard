@@ -44,7 +44,7 @@ function isDotStroke(points: readonly PointTuple[], size: number): boolean {
   if (points.length === 0) return false;
   if (points.length === 1) return true;
   const [x0, y0] = points[0];
-  const maxSpan = Math.max(2, size * 0.28);
+  const maxSpan = Math.max(0.2, Math.min(2, size * 0.28));
   const maxSpanSq = maxSpan * maxSpan;
   for (let i = 1; i < points.length; i++) {
     const dx = points[i][0] - x0;
@@ -73,8 +73,8 @@ export function buildStrokePath(element: StrokeElement): Path2D {
     const cx = sx / element.points.length;
     const cy = sy / element.points.length;
     const varied = hasVariedStylusPressure(element.points);
-    const pressureFactor = varied ? clamp(element.points[0][2] + 0.3, 0.45, 1.05) : 0.9;
-    const radius = Math.max(1, (element.size * pressureFactor) / 2);
+    const pressureFactor = varied ? clamp(element.points[0][2] + 0.3, 0.45, 1.05) : 0.98;
+    const radius = Math.max(0.2, (element.size * pressureFactor) / 2);
     path.arc(cx, cy, radius, 0, Math.PI * 2);
     return path;
   }
@@ -87,7 +87,7 @@ export function buildStrokePath(element: StrokeElement): Path2D {
 
   if (outline.length === 1) {
     const [x, y] = outline[0];
-    path.arc(x, y, Math.max(1, element.size * 0.45), 0, Math.PI * 2);
+    path.arc(x, y, Math.max(0.2, (element.size * 0.98) / 2), 0, Math.PI * 2);
     return path;
   }
 

@@ -36,6 +36,7 @@ import {
   type AiChatSession,
 } from '../storage/aiHistoryDb';
 import { useWhiteboardStore, type AiSubject } from '../store/whiteboardStore';
+import { getApiUrl } from '../utils/apiBase';
 import { captureAutoBoardSnapshotBase64, extractBoardContext } from '../utils/boardContext';
 import { parseAiSolutionBlocks, processSuperscriptInputChange } from '../utils/mathFormat';
 
@@ -49,25 +50,25 @@ function buildLocalSubjectInstruction(subject: AiSubject): string {
   switch (subject) {
     case 'math':
       return (
-        'You are a clear, concise step-by-step algebra, calculus, and trigonometry tutor inside NV Whiteboard. ' +
+        'You are a clear, concise step-by-step algebra, calculus, and trigonometry tutor inside erenoia Whiteboard. ' +
         'Explicitly verify degrees vs radians when trigonometric functions appear, and check final results. ' +
         latexRule
       );
     case 'physics':
       return (
-        'You are a structured physics and engineering tutor inside NV Whiteboard. ' +
+        'You are a structured physics and engineering tutor inside erenoia Whiteboard. ' +
         'List given values, state the governing formula, maintain consistent SI units, and show concise substitution. ' +
         latexRule
       );
     case 'science':
       return (
-        'You are a clear, concise science tutor inside NV Whiteboard. ' +
+        'You are a clear, concise science tutor inside erenoia Whiteboard. ' +
         'Use structured bullet points and balanced scientific/chemical formulas. ' +
         latexRule
       );
     default:
       return (
-        'You are a fast, helpful multilingual study assistant inside NV Whiteboard. ' +
+        'You are a fast, helpful multilingual study assistant inside erenoia Whiteboard. ' +
         latexRule
       );
   }
@@ -536,7 +537,7 @@ export function AiAssistantDrawer() {
           Accept: 'text/event-stream',
         };
 
-        const res = await fetch('/api/ai/ask', {
+        const res = await fetch(getApiUrl('/api/ai/ask'), {
           method: 'POST',
           signal: controller.signal,
           headers,

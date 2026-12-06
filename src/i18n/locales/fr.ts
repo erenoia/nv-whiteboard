@@ -1,5 +1,5 @@
 export const fr = {
-  appName: 'Tableau NV',
+  appName: 'Whiteboard',
   tools: {
     select: 'Sélectionner',
     penSlot: 'Stylo {n}',

@@ -73,7 +73,7 @@ export const PINNABLE_TOOLS: readonly PinnableToolDefinition[] = [
 
 export const DEFAULT_PINNED_TOOLS: readonly PinnableToolId[] = ['ruler'];
 
-const PINNED_TOOLS_STORAGE_KEY = 'nvn-whiteboard:pinned-tools:v1';
+const PINNED_TOOLS_STORAGE_KEY = 'erenoia-whiteboard:pinned-tools:v1';
 const VALID_PINNABLE_IDS = new Set<string>(PINNABLE_TOOLS.map((t) => t.id));
 
 /** Responsive limit so the bottom floating pill never overflows on Android screens. */

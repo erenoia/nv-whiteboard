@@ -51,7 +51,7 @@ interface WhiteboardDBSchema extends DBSchema {
   };
 }
 
-const DB_NAME = 'nvn-whiteboard-db';
+const DB_NAME = 'erenoia-whiteboard-db';
 const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBPDatabase<WhiteboardDBSchema>> | null = null;

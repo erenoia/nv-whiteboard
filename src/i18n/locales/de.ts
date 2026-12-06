@@ -1,5 +1,5 @@
 export const de = {
-  appName: 'NV Whiteboard',
+  appName: 'Whiteboard',
   tools: {
     select: 'Auswählen',
     penSlot: 'Stift {n}',

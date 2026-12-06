@@ -1,13 +1,13 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-export const REFRESH_COOKIE_NAME = 'nvn_drive_rt';
-export const STATE_COOKIE_NAME = 'nvn_oauth_state';
-export const PKCE_COOKIE_NAME = 'nvn_oauth_pkce';
+export const REFRESH_COOKIE_NAME = 'erenoia_drive_rt';
+export const STATE_COOKIE_NAME = 'erenoia_oauth_state';
+export const PKCE_COOKIE_NAME = 'erenoia_oauth_pkce';
 export const ONE_YEAR_SECONDS = 31536000;
 export const MIN_COOKIE_SECRET_LENGTH = 32;
 
-const KDF_SALT = 'nv-whiteboard:oauth-cookie:v1';
+const KDF_SALT = 'erenoia-whitboard:oauth-cookie:v1';
 const derivedKeyCache = new Map<string, Buffer>();
 
 export function getValidatedCookieSecret(): string | null {

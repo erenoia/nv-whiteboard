@@ -8,13 +8,14 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "app.nvwhiteboard.android"
+    namespace = "com.erenoia.whiteboard"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "app.nvwhiteboard.android"
+        applicationId "com.erenoia.whiteboard"
         minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "1.0"
+        versionName "1.0.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

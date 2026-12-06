@@ -1,5 +1,5 @@
 export const ar = {
-  appName: 'NV Whiteboard',
+  appName: 'Whiteboard',
   tools: {
     select: 'تحديد',
     penSlot: 'قلم {n}',
@@ -233,7 +233,7 @@ export const ar = {
   sync: {
     offlineBadge: 'غير متصل • محفوظ محلياً',
     connectBannerTitle: 'اربط Google Drive لحفظ لوحاتك ومزامنتها',
-    connectBannerDesc: 'تُحفظ اللوحات في مجلد خاص باسم "NV Whiteboard" على Drive.',
+    connectBannerDesc: 'تُحفظ اللوحات في مجلد خاص باسم "erenoia Whiteboard" على Drive.',
     connectButton: 'ربط Google Drive',
     keepOfflineButton: 'البقاء محلياً فقط',
     reconnectDrive: 'إعادة ربط Drive',

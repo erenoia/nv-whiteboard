@@ -1,4 +1,4 @@
-package app.nvwhiteboard.android;
+package com.erenoia.whiteboard;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

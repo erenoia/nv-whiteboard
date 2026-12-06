@@ -1,5 +1,5 @@
 export const pt = {
-  appName: 'Quadro NV',
+  appName: 'Whiteboard',
   tools: {
     select: 'Selecionar',
     penSlot: 'Caneta {n}',

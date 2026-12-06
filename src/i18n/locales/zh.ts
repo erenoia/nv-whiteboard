@@ -1,5 +1,5 @@
 export const zh = {
-  appName: 'NV 白板',
+  appName: 'Whiteboard',
   tools: {
     select: '选择',
     penSlot: '画笔 {n}',

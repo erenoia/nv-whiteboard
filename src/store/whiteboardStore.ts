@@ -82,11 +82,11 @@ import {
 } from '../sync/googleDrive';
 import { syncWithGoogleDrive } from '../sync/syncManager';
 
-const INK_SLOTS_STORAGE_KEY = 'nvn-whiteboard:ink-slots:v1';
-const PREFS_STORAGE_KEY = 'nvn-whiteboard:prefs:v1';
-const AI_CONFIG_STORAGE_KEY = 'nvn-whiteboard:ai-config:v1';
-const AI_SUBJECT_STORAGE_KEY = 'nvn-whiteboard:ai-subject:v1';
-const PROMPT_DISMISSED_SESSION_KEY = 'nvn-whiteboard:drive-prompt-dismissed:v1';
+const INK_SLOTS_STORAGE_KEY = 'erenoia-whiteboard:ink-slots:v1';
+const PREFS_STORAGE_KEY = 'erenoia-whiteboard:prefs:v1';
+const AI_CONFIG_STORAGE_KEY = 'erenoia-whiteboard:ai-config:v1';
+const AI_SUBJECT_STORAGE_KEY = 'erenoia-whiteboard:ai-subject:v1';
+const PROMPT_DISMISSED_SESSION_KEY = 'erenoia-whiteboard:drive-prompt-dismissed:v1';
 const MAX_HISTORY = 100;
 const AUTO_SAVE_DEBOUNCE_MS = 1000;
 const SYNC_RETRY_DELAY_MS = 15000;

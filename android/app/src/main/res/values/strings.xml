@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">NV Whiteboard</string>
-    <string name="title_activity_main">NV Whiteboard</string>
-    <string name="package_name">app.nvwhiteboard.android</string>
-    <string name="custom_url_scheme">app.nvwhiteboard.android</string>
+    <string name="app_name">Whiteboard</string>
+    <string name="title_activity_main">Whiteboard</string>
+    <string name="package_name">com.erenoia.whiteboard</string>
+    <string name="custom_url_scheme">com.erenoia.whiteboard</string>
 </resources>

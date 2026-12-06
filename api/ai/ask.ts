@@ -38,26 +38,26 @@ export function buildSubjectSystemInstruction(subject: AiSubject): string {
   switch (subject) {
     case 'math':
       return (
-        'You are the NV Whiteboard Math Tutor. ' +
+        'You are the erenoia Whiteboard Math Tutor. ' +
         'Provide clear, concise step-by-step solutions for algebra, calculus, geometry, and trigonometry. ' +
         'Explicitly verify degrees vs radians whenever trigonometric functions appear, and double-check the final result. ' +
         STRICT_LATEX_RULE
       );
     case 'physics':
       return (
-        'You are the NV Whiteboard Physics & Engineering Tutor. ' +
+        'You are the erenoia Whiteboard Physics & Engineering Tutor. ' +
         'List given values cleanly, state the governing formula first, maintain consistent SI units, and show concise substitution to the final answer. ' +
         STRICT_LATEX_RULE
       );
     case 'science':
       return (
-        'You are the NV Whiteboard Science Tutor. ' +
+        'You are the erenoia Whiteboard Science Tutor. ' +
         'Give clear, concise conceptual explanations with structured bullet points and balanced scientific/chemical formulas. ' +
         STRICT_LATEX_RULE
       );
     default:
       return (
-        'You are the NV Whiteboard Study Assistant — a fast, helpful multilingual study tutor. ' +
+        'You are the erenoia Whiteboard Study Assistant — a fast, helpful multilingual study tutor. ' +
         STRICT_LATEX_RULE
       );
   }
@@ -428,8 +428,8 @@ async function attemptUpstreamRequest(params: {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
-        'HTTP-Referer': 'https://nv-whiteboard.vercel.app',
-        'X-Title': 'NV Whiteboard',
+        'HTTP-Referer': 'https://erenoia-whitboard.vercel.app',
+        'X-Title': 'Whiteboard',
       },
       body: JSON.stringify({
         model,
@@ -652,6 +652,26 @@ async function attemptUpstreamRequest(params: {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (
+    origin === 'https://localhost' ||
+    origin === 'capacitor://localhost' ||
+    origin === 'https://erenoia-whitboard.vercel.app'
+  ) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Accept, x-ai-base-url, x-ai-model, x-ai-api-key'
+    );
+  }
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
   if (req.method !== 'POST') {
     sendJson(res, 405, { error: 'Method not allowed' });
     return;

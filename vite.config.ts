@@ -9,11 +9,11 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'logo-mark.png'],
+      includeAssets: ['favicon.png', 'favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'logo-mark.png'],
       manifest: {
         id: '/',
-        name: 'NV Whiteboard',
-        short_name: 'NV Whiteboard',
+        name: 'Whiteboard',
+        short_name: 'Whiteboard',
         description: 'Lightweight, offline-first infinite canvas whiteboard',
         start_url: '/',
         scope: '/',
@@ -45,7 +45,7 @@ export default defineConfig({
             urlPattern: /\/assets\/.*\.(?:js|mjs|css|woff2)$/,
             handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'nv-lazy-assets-v1',
+              cacheName: 'erenoia-lazy-assets-v1',
               expiration: {
                 maxEntries: 60,
                 maxAgeSeconds: 60 * 60 * 24 * 30,

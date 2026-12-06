@@ -1,5 +1,5 @@
 export const es = {
-  appName: 'NV Pizarra',
+  appName: 'Whiteboard',
   tools: {
     select: 'Seleccionar',
     penSlot: 'Lápiz {n}',

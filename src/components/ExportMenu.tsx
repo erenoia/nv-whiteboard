@@ -27,7 +27,7 @@ function sanitizeFilename(title: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\-_]+/gu, '-')
     .replace(/^-+|-+$/g, '');
-  return cleaned || 'nv-board';
+  return cleaned || 'erenoia-board';
 }
 
 export function ExportMenu() {

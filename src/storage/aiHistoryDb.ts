@@ -39,11 +39,11 @@ interface AiHistoryDBSchema extends DBSchema {
   };
 }
 
-const DB_NAME = 'nv-whiteboard-ai-db';
+const DB_NAME = 'erenoia-whiteboard-ai-db';
 const DB_VERSION = 1;
 const MAX_HISTORY_SESSIONS = 60;
-const LS_ACTIVE_KEY = 'nv-whiteboard:ai-active:v1';
-const LS_SESSIONS_KEY = 'nv-whiteboard:ai-sessions:v1';
+const LS_ACTIVE_KEY = 'erenoia-whiteboard:ai-active:v1';
+const LS_SESSIONS_KEY = 'erenoia-whiteboard:ai-sessions:v1';
 
 const SUBJECTS: readonly AiSubject[] = ['general', 'math', 'physics', 'science'];
 

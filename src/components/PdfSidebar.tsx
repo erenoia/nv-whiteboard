@@ -8,7 +8,7 @@ import {
 } from '../storage/pdfLoader';
 import { useWhiteboardStore } from '../store/whiteboardStore';
 
-export const PDF_PAGE_DRAG_MIME = 'application/x-nvn-pdf-page';
+export const PDF_PAGE_DRAG_MIME = 'application/x-erenoia-pdf-page';
 
 interface PdfPageThumbCardProps {
   docId: string;

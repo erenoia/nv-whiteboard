@@ -1,8 +1,9 @@
 import type { BoardRecord } from '../storage/boardDb';
+import { getApiUrl } from '../utils/apiBase';
 
-const APP_FOLDER_NAME = 'nvn Whiteboard';
-const SESSION_META_KEY = 'nvn-whiteboard:drive-session:v1';
-const TOKEN_STORAGE_KEY = 'nvn-whiteboard:drive-token:v1';
+const APP_FOLDER_NAME = 'erenoia Whiteboard';
+const SESSION_META_KEY = 'erenoia-whiteboard:drive-session:v1';
+const TOKEN_STORAGE_KEY = 'erenoia-whiteboard:drive-token:v1';
 
 export interface DriveUserProfile {
   displayName: string;
@@ -115,7 +116,7 @@ export async function fetchServerAuthToken(): Promise<AuthTokenPayload | null> {
     return null;
   }
 
-  const res = await fetch('/api/auth/token', {
+  const res = await fetch(getApiUrl('/api/auth/token'), {
     method: 'GET',
     credentials: 'include',
     cache: 'no-store',
@@ -159,7 +160,7 @@ export async function fetchServerAuthToken(): Promise<AuthTokenPayload | null> {
  * (works reliably inside installed Windows & Android PWAs without popup blockers).
  */
 export function startGoogleDriveLogin(): void {
-  window.location.assign('/api/auth/login');
+  window.location.assign(getApiUrl('/api/auth/login'));
 }
 
 export async function signOutGoogleDrive(): Promise<void> {
@@ -168,7 +169,7 @@ export async function signOutGoogleDrive(): Promise<void> {
 
   if (navigator.onLine) {
     try {
-      await fetch('/api/auth/logout', {
+      await fetch(getApiUrl('/api/auth/logout'), {
         method: 'POST',
         credentials: 'include',
       });
@@ -335,7 +336,7 @@ export async function uploadBoardFile(
   board: BoardRecord,
   gzBytes: Uint8Array
 ): Promise<{ id: string; modifiedTimeMs: number; headRevisionId?: string }> {
-  const boundary = `nvn_boundary_${Date.now().toString(36)}`;
+  const boundary = `erenoia_boundary_${Date.now().toString(36)}`;
   const metadataBase = {
     name: `${board.id}.vn.gz`,
     appProperties: {
@@ -455,7 +456,7 @@ export async function uploadDriveAssetFile(
   assetId: string,
   webpBlob: Blob
 ): Promise<string> {
-  const boundary = `nvn_asset_${Date.now().toString(36)}`;
+  const boundary = `erenoia_asset_${Date.now().toString(36)}`;
   const metadata = {
     name: `asset_${assetId}.webp`,
     parents: [folderId],

@@ -11,7 +11,7 @@ import {
 import { useTranslation } from '../i18n';
 import { useWhiteboardStore } from '../store/whiteboardStore';
 
-export const TIPS_SEEN_STORAGE_KEY = 'nv-whiteboard-tips-seen-v1';
+export const TIPS_SEEN_STORAGE_KEY = 'erenoia-whiteboard-tips-seen-v1';
 
 interface QuickTipsModalProps {
   open: boolean;

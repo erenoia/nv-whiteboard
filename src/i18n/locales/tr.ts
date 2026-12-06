@@ -1,5 +1,5 @@
 export const tr = {
-  appName: 'NV Tahta',
+  appName: 'Whiteboard',
   tools: {
     select: 'Seç',
     penSlot: 'Kalem {n}',

@@ -28,7 +28,7 @@ export const LOCALE_OPTIONS: readonly LocaleOption[] = [
   { code: 'tr', nativeLabel: 'Türkçe', dir: 'ltr' },
 ];
 
-const LOCALE_STORAGE_KEY = 'nvn-whiteboard:locale:v1';
+const LOCALE_STORAGE_KEY = 'erenoia-whiteboard:locale:v1';
 const VALID_LOCALES = new Set<string>(LOCALE_OPTIONS.map((l) => l.code));
 
 export function detectInitialLocale(): SupportedLocale {

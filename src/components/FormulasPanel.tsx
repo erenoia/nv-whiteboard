@@ -28,8 +28,8 @@ export interface FormulaItem {
   custom?: boolean;
 }
 
-const STARRED_STORAGE_KEY = 'nvn-whiteboard:starred-formulas:v1';
-const CUSTOM_FORMULAS_STORAGE_KEY = 'nvn-whiteboard:custom-formulas:v1';
+const STARRED_STORAGE_KEY = 'erenoia-whiteboard:starred-formulas:v1';
+const CUSTOM_FORMULAS_STORAGE_KEY = 'erenoia-whiteboard:custom-formulas:v1';
 
 const BUILTIN_FORMULAS = formulasData as FormulaItem[];
 
@@ -220,7 +220,7 @@ export function FormulasPanel() {
 
   const handleExportPack = () => {
     const payload = {
-      name: 'nvn-whiteboard-formulas',
+      name: 'erenoia-whiteboard-formulas',
       version: 1,
       formulas: customFormulas.length > 0 ? customFormulas : allFormulas.filter((f) => starredIds.has(f.id)),
     };
@@ -228,7 +228,7 @@ export function FormulasPanel() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'nvn-formula-pack.json';
+    a.download = 'erenoia-formula-pack.json';
     a.click();
     URL.revokeObjectURL(url);
   };

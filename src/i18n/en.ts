@@ -1,5 +1,5 @@
 export const en = {
-  appName: 'NV Whiteboard',
+  appName: 'Whiteboard',
   tools: {
     select: 'Select',
     penSlot: 'Pen {n}',
@@ -351,7 +351,7 @@ export const en = {
   sync: {
     offlineBadge: 'Offline • Saved locally',
     connectBannerTitle: 'Connect Google Drive to back up & sync your boards',
-    connectBannerDesc: 'Boards are saved into a private "NV Whiteboard" folder on your Drive.',
+    connectBannerDesc: 'Boards are saved into a private "erenoia Whiteboard" folder on your Drive.',
     connectButton: 'Connect Google Drive',
     keepOfflineButton: 'Keep Offline Only',
     reconnectDrive: 'Reconnect Drive',
@@ -402,16 +402,16 @@ export const en = {
     sections: {
       localStorageTitle: '1. Local-First Storage',
       localStorageBody:
-        'NV Whiteboard stores your boards, strokes, thumbnails, and tool preferences locally in your browser using IndexedDB and localStorage. You can use the entire whiteboard 100% offline without creating an account or connecting Google Drive.',
+        'Whiteboard stores your boards, strokes, thumbnails, and tool preferences locally in your browser using IndexedDB and localStorage. You can use the entire whiteboard 100% offline without creating an account or connecting Google Drive.',
       driveSyncTitle: '2. Optional Google Drive Sync',
       driveSyncBody:
-        'If you choose to connect Google Drive, NV Whiteboard requests the minimal drive.file scope so it can create and manage a private "nvn Whiteboard" folder inside your own Google Drive. The app never reads, modifies, or accesses any other files in your Drive.',
+        'If you choose to connect Google Drive, Whiteboard requests the minimal drive.file scope so it can create and manage a private "erenoia Whiteboard" folder inside your own Google Drive. The app never reads, modifies, or accesses any other files in your Drive.',
       authCookiesTitle: '3. Authentication & Security',
       authCookiesBody:
         'Your Google OAuth refresh token is encrypted using AES-256-GCM and stored strictly inside an HttpOnly, SameSite=Lax cookie so you stay synced across sessions without re-prompting. Your basic Google profile (name, email, and avatar) is used solely to display the signed-in account menu.',
       dataSharingTitle: '4. No Data Selling or Tracking',
       dataSharingBody:
-        'NV Whiteboard never sells, rents, shares, or analyzes your drawings or personal information with third parties, advertisers, or analytics trackers. You can disconnect Google Drive at any time using Sign Out or via your Google Account permissions.',
+        'erenoia Whiteboard never sells, rents, shares, or analyzes your drawings or personal information with third parties, advertisers, or analytics trackers. You can disconnect Google Drive at any time using Sign Out or via your Google Account permissions.',
     },
   },
   tips: {

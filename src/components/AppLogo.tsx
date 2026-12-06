@@ -18,21 +18,20 @@ export function AppLogo({ customMark, darkMode = false, className = '' }: AppLog
 
   return (
     <div
-      className={`${baseDisplay} items-center gap-2.5 rounded-full px-3.5 py-1.5 backdrop-blur-md shadow-sm border transition-colors ${
+      className={`${baseDisplay} items-center gap-2 rounded-2xl px-2.5 py-1 backdrop-blur-md shadow-sm border transition-colors ${
         darkMode
-          ? 'bg-zinc-900/80 border-zinc-700/70 text-zinc-100'
-          : 'bg-white/85 border-zinc-200/80 text-zinc-800'
+          ? 'bg-white/95 border-zinc-700/70 text-zinc-900'
+          : 'bg-white/92 border-zinc-200/80 text-zinc-800'
       } ${className}`}
     >
       {customMark ?? (
         <img
           src="/logo-mark.png"
-          alt=""
-          aria-hidden="true"
-          className="h-7 w-7 shrink-0 object-contain"
+          alt={t.appName}
+          className="h-8 w-auto shrink-0 rounded-lg object-contain sm:h-9"
         />
       )}
-      <span className="text-sm font-semibold tracking-tight">{t.appName}</span>
+      <span className="sr-only">{t.appName}</span>
     </div>
   );
 }

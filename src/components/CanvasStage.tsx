@@ -40,7 +40,7 @@ import { PomodoroPill } from './PomodoroPill';
 import { ProtractorOverlay } from './ProtractorOverlay';
 import { RulerOverlay } from './RulerOverlay';
 
-const PDF_PAGE_DRAG_MIME = 'application/x-nvn-pdf-page';
+const PDF_PAGE_DRAG_MIME = 'application/x-erenoia-pdf-page';
 
 const LazyAiAssistantDrawer = lazy(() =>
   import('./AiAssistantDrawer').then((m) => ({ default: m.AiAssistantDrawer }))

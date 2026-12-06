@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import {
   ArrowRight,
   Calculator,
+  CheckSquare,
   Circle,
   Compass,
   Crosshair,
@@ -196,6 +197,7 @@ export function FloatingToolbar() {
   const setActiveShapeKind = useWhiteboardStore((s) => s.setActiveShapeKind);
   const setActiveStampId = useWhiteboardStore((s) => s.setActiveStampId);
   const placeA4Frame = useWhiteboardStore((s) => s.placeA4Frame);
+  const placeChecklist = useWhiteboardStore((s) => s.placeChecklist);
   const insertImageFile = useWhiteboardStore((s) => s.insertImageFile);
   const togglePinTool = useWhiteboardStore((s) => s.togglePinTool);
   const toggleRuler = useWhiteboardStore((s) => s.toggleRuler);
@@ -295,6 +297,13 @@ export function FloatingToolbar() {
       Icon: Frame,
       active: isA4FramePopoverOpen,
       onToggle: () => togglePopover('a4-frame'),
+    },
+    checklist: {
+      label: t.pinnableTools.checklist,
+      desc: t.pinnableTools.checklistDesc,
+      Icon: CheckSquare,
+      active: false,
+      onToggle: placeChecklist,
     },
     calculator: {
       label: t.pinnableTools.calculator,

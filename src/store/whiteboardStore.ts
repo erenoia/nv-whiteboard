@@ -5,12 +5,15 @@ import {
   alignHandwritingStrokes,
   clamp,
   clearAllEngineCaches,
+  computeChecklistBounds,
+  computeChecklistHeight,
   computeFormulaBounds,
   computeFrameBounds,
   computeGraphBounds,
   computeImageBounds,
   computeTextBounds,
   createElementId,
+  DEFAULT_CHECKLIST_WIDTH,
   DEFAULT_TEXT_WIDTH,
   elementRegistry,
   exportBoardRegionWebPBlob,
@@ -21,11 +24,13 @@ import {
   quantizeCoord,
   renderBoardThumbnailWebP,
   resolveBoardInsertFontSize,
+  resolveBoundConnectors,
   screenToWorld,
   type Bounds,
   type CameraState,
   type CanvasBackground,
   type CanvasElement,
+  type ChecklistElement,
   type EraserMode,
   type FormulaElement,
   type FrameElement,
@@ -583,6 +588,7 @@ interface WhiteboardState {
   renameBoard: (id: string, title: string) => Promise<void>;
   toggleBoardPinned: (id: string) => Promise<void>;
   updateBoardTags: (id: string, tags: string[]) => Promise<void>;
+  setBoardFolder: (id: string, folder?: string) => Promise<void>;
   scanAndImportFiles: (
     files: readonly File[]
   ) => Promise<{ importedCount: number; skippedCount: number }>;
@@ -609,6 +615,7 @@ interface WhiteboardState {
     range: [number, number]
   ) => void;
   placeA4Frame: (orientation: FrameOrientation) => void;
+  placeChecklist: () => void;
   alignSelectedHandwriting: () => void;
   closePopover: () => void;
   updateInkSlot: (
@@ -1107,6 +1114,23 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
       triggerBackgroundSyncIfConnected();
     },
 
+    setBoardFolder: async (id, folder) => {
+      const existing = await getBoard(id);
+      if (!existing) return;
+      const cleaned = folder?.trim();
+      const updated: BoardRecord = {
+        ...existing,
+        folder: cleaned ? cleaned : undefined,
+        updatedAt: Date.now(),
+        syncStatus: existing.driveFileId ? 'pending' : existing.syncStatus,
+      };
+      await saveBoard(updated);
+      set((state) => ({
+        boards: state.boards.map((b) => (b.id === id ? updated : b)),
+      }));
+      triggerBackgroundSyncIfConnected();
+    },
+
     scanAndImportFiles: async (files) => {
       const existingBoards = get().boards;
       const { imported, skipped } = await importScannedBoardFiles(files, existingBoards);
@@ -1372,6 +1396,34 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
       if (overlapsExisting) {
         get().jumpToFrame(frame.id, vw, vh);
       }
+    },
+
+    placeChecklist: () => {
+      const { camera } = get();
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+      const [cx, cy] = screenToWorld(vw / 2, vh / 2, camera);
+      const items = [
+        { id: createElementId(), text: 'Review key concepts', done: false },
+        { id: createElementId(), text: 'Solve practice problems', done: false },
+      ];
+      const width = DEFAULT_CHECKLIST_WIDTH;
+      const height = computeChecklistHeight(items.length);
+      const x = quantizeCoord(cx - width / 2);
+      const y = quantizeCoord(cy - height / 2);
+      const checklist: ChecklistElement = {
+        id: createElementId(),
+        type: 'checklist',
+        x,
+        y,
+        width,
+        height,
+        title: 'Study Checklist',
+        items,
+        bounds: computeChecklistBounds(x, y, width, height),
+      };
+      get().addElement(checklist);
+      set({ activeTool: 'select', selectedIds: [checklist.id], openPopover: null });
     },
 
     alignSelectedHandwriting: () => {
@@ -1642,7 +1694,9 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
       if (updated.length === 0) return;
       let changed = false;
       set((state) => {
-        const updatedMap = new Map(updated.map((e) => [e.id, e]));
+        const boundUpdates = resolveBoundConnectors(updated, state.elements);
+        const allUpdated = boundUpdates.length > 0 ? [...updated, ...boundUpdates] : updated;
+        const updatedMap = new Map(allUpdated.map((e) => [e.id, e]));
         const before: CanvasElement[] = [];
         const after: CanvasElement[] = [];
         const nextElements = state.elements.map((el) => {

@@ -1,3 +1,4 @@
+import { checklistElementHandler } from './elements/checklistElement';
 import { eraserElementHandler } from './elements/eraserElement';
 import { formulaElementHandler } from './elements/formulaElement';
 import { frameElementHandler } from './elements/frameElement';
@@ -23,6 +24,7 @@ elementRegistry.register(formulaElementHandler);
 elementRegistry.register(graphElementHandler);
 elementRegistry.register(frameElementHandler);
 elementRegistry.register(imageElementHandler);
+elementRegistry.register(checklistElementHandler);
 
 export * from './types';
 export * from './math';
@@ -31,12 +33,14 @@ export * from './registry';
 export * from './textLayout';
 export * from './backgroundRenderer';
 export * from './exportRenderer';
+export * from './svgExporter';
 export * from './handwritingAlign';
 export * from './mathEvaluator';
 export * from './protractorMath';
 export * from './rulerMath';
 export * from './shapeRecognizer';
 export * from './serializer';
+export * from './connectors';
 export * from './zOrder';
 export * from './stamps/stampCatalog';
 export {
@@ -92,6 +96,12 @@ export {
   getA4Dimensions,
 } from './elements/frameElement';
 export { computeImageBounds, registerImageReadyCallback } from './elements/imageElement';
+export {
+  computeChecklistBounds,
+  computeChecklistHeight,
+  DEFAULT_CHECKLIST_WIDTH,
+  hitTestChecklistCheckbox,
+} from './elements/checklistElement';
 export { toolRegistry } from './tools/registry';
 export { EraserTool } from './tools/eraserTool';
 export type { ToolContext, ToolHandler, ToolInputPoint } from './tools/types';

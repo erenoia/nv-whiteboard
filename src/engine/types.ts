@@ -23,7 +23,8 @@ export type ElementType =
   | 'formula'
   | 'graph'
   | 'frame'
-  | 'image';
+  | 'image'
+  | 'checklist';
 
 export interface BaseElement<TType extends string = string> {
   id: string;
@@ -86,6 +87,9 @@ export interface ShapeElement extends BaseElement<'shape'> {
   strokeWidth: number;
   opacity?: number;
   fillEnabled?: boolean;
+  /** Optional smart connector bindings for 'line' and 'arrow' endpoints */
+  startBinding?: { elementId: string };
+  endBinding?: { elementId: string };
 }
 
 export interface ImageElement extends BaseElement<'image'> {
@@ -146,6 +150,21 @@ export interface FrameElement extends BaseElement<'frame'> {
   pageNumber: number;
 }
 
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface ChecklistElement extends BaseElement<'checklist'> {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  title: string;
+  items: ChecklistItem[];
+}
+
 export type CanvasElement =
   | StrokeElement
   | HighlighterElement
@@ -157,7 +176,8 @@ export type CanvasElement =
   | FormulaElement
   | GraphElement
   | FrameElement
-  | ImageElement;
+  | ImageElement
+  | ChecklistElement;
 
 export interface CameraState {
   /** Screen X offset in CSS pixels */

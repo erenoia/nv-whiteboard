@@ -22,6 +22,7 @@ export interface BoardRecord {
   deletedAt?: number;
   pinned?: boolean;
   tags?: string[];
+  folder?: string;
   importSourceKey?: string;
   background: CanvasBackground;
   theme: ThemeMode;
@@ -116,6 +117,7 @@ export async function createBoardRecord(params: {
   remoteHeadRevisionId?: string;
   pinned?: boolean;
   tags?: string[];
+  folder?: string;
   importSourceKey?: string;
   background?: CanvasBackground;
   theme?: ThemeMode;
@@ -141,6 +143,7 @@ export async function createBoardRecord(params: {
       : {}),
     ...(params.pinned ? { pinned: true } : {}),
     ...(params.tags && params.tags.length > 0 ? { tags: params.tags } : {}),
+    ...(params.folder ? { folder: params.folder } : {}),
     ...(params.importSourceKey ? { importSourceKey: params.importSourceKey } : {}),
     background: params.background ?? 'dots',
     theme,

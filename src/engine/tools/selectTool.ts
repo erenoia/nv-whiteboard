@@ -1,5 +1,6 @@
 import { isPointCoveredByEraser } from '../elements/eraserElement';
 import { boundsIntersect, worldToScreen } from '../math';
+import { hitTestChecklistCheckbox } from '../elements/checklistElement';
 import { elementRegistry } from '../registry';
 import {
   isInkLayerElement,
@@ -201,12 +202,27 @@ export class SelectTool implements ToolHandler {
         ctx.getSelectedIds().includes(hit.id) ? [...ctx.getSelectedIds()] : [hit.id]
       );
 
-      if (isDoubleTap && !hit.locked && (hit.type === 'sticky-note' || hit.type === 'text')) {
+      if (isDoubleTap && !hit.locked && (hit.type === 'sticky-note' || hit.type === 'text' || hit.type === 'checklist')) {
         this.mode = 'idle';
         ctx.setSelectedIds([hit.id]);
         ctx.setEditingElementId(hit.id);
         ctx.requestRender();
         return;
+      }
+
+      if (!isDoubleTap && hit.type === 'checklist' && !hit.locked) {
+        const itemIdx = hitTestChecklistCheckbox(hit, worldPt);
+        if (itemIdx >= 0) {
+          const updated = {
+            ...hit,
+            items: hit.items.map((it, idx) => (idx === itemIdx ? { ...it, done: !it.done } : it)),
+          };
+          this.mode = 'idle';
+          ctx.setSelectedIds([hit.id]);
+          ctx.updateElements([updated]);
+          ctx.requestRender();
+          return;
+        }
       }
 
       const activeSelection = ctx.getSelectedIds().includes(hit.id)

@@ -14,6 +14,7 @@ import {
   simplifyPoints2D,
 } from '../math';
 import { elementRegistry } from '../registry';
+import { detectScribbleEraseTargets } from '../scribbleErase';
 import { recognizePenShape } from '../shapeRecognizer';
 import type {
   CameraState,
@@ -603,6 +604,16 @@ export class InkTool implements ToolHandler {
       bounds: computeStrokeBounds(pts, this.activePenStroke.size),
     };
 
+    const canScribbleErase = this.activeRulerEdge === null && !this.isProtractorArcSnapped;
+    const scribbleTargets = canScribbleErase
+      ? detectScribbleEraseTargets(
+          committed.points,
+          ctx.getElements(),
+          committed.bounds,
+          Math.max(10, 12 / ctx.getCamera().zoom)
+        )
+      : new Set<string>();
+
     this.activePenStroke = null;
     this.activeRulerEdge = null;
     this.isProtractorArcSnapped = false;
@@ -612,7 +623,12 @@ export class InkTool implements ToolHandler {
     this.lastWorldSample = null;
     this.holdAnchorScreen = null;
     ctx.setDraftElement(null);
-    ctx.commitElement(committed);
+    if (scribbleTargets.size > 0) {
+      ctx.commitErase(scribbleTargets);
+      ctx.markCommittedDirty();
+    } else {
+      ctx.commitElement(committed);
+    }
     ctx.requestRender();
   }
 

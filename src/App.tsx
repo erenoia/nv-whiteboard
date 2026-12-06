@@ -5,6 +5,7 @@ import { CanvasStage } from './components/CanvasStage';
 import { EditorHeader } from './components/EditorHeader';
 import { FloatingToolbar } from './components/FloatingToolbar';
 import { FrameNavigator } from './components/FrameNavigator';
+import { ChecklistEditorOverlay } from './components/ChecklistEditorOverlay';
 import { GalleryView } from './components/GalleryView';
 import { InlineTextEditor } from './components/InlineTextEditor';
 import { PrivacyView } from './components/PrivacyView';
@@ -102,6 +103,7 @@ export function App() {
 
       {/* Zoom-synced inline text / sticky note editor */}
       <InlineTextEditor />
+      <ChecklistEditorOverlay />
 
       {/* Contextual selection bar (Duplicate, Lock/Unlock, Delete, Colors/Sizes) */}
       <SelectionContextBar />

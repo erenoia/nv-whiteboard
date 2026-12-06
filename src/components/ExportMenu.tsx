@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, FileArchive, FileText, Image as ImageIcon, Upload } from 'lucide-react';
-import { exportBoardImageBlob, exportBoardPdfBlob } from '../engine';
+import { Download, FileArchive, FileCode2, FileText, Image as ImageIcon, Upload } from 'lucide-react';
+import { exportBoardImageBlob, exportBoardPdfBlob, exportBoardSvgBlob } from '../engine';
 import { useTranslation } from '../i18n';
 import {
   compressBoardToGzip,
@@ -110,6 +110,17 @@ export function ExportMenu() {
       return;
     }
     triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.pdf`);
+    setOpen(false);
+  };
+
+  const handleExportSvg = () => {
+    setStatusMessage(null);
+    const blob = exportBoardSvgBlob(elements, { theme, transparentBg });
+    if (!blob) {
+      setStatusMessage(t.exportMenu.emptyBoard);
+      return;
+    }
+    triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.svg`);
     setOpen(false);
   };
 
@@ -228,6 +239,28 @@ export function ExportMenu() {
             >
               <ImageIcon className="h-3.5 w-3.5" />
               {t.exportMenu.exportPng}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportSvg}
+              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
+                darkMode
+                  ? 'bg-zinc-800/80 text-zinc-200 hover:bg-zinc-800'
+                  : 'bg-zinc-100/80 text-zinc-700 hover:bg-zinc-200/70'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                <FileCode2 className="h-3.5 w-3.5" />
+                {t.exportMenu.exportSvg}
+              </span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                  darkMode ? 'bg-zinc-700 text-zinc-200' : 'bg-zinc-200 text-zinc-700'
+                }`}
+              >
+                Vector
+              </span>
             </button>
 
             <button

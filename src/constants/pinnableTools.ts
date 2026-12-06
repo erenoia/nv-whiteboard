@@ -9,6 +9,7 @@ export type PinnableToolId =
   | 'formulas'
   | 'graph-plotter'
   | 'pomodoro'
+  | 'checklist'
   | 'ai-assistant';
 
 export interface PinnableToolDefinition {
@@ -34,6 +35,10 @@ export const PINNABLE_TOOLS: readonly PinnableToolDefinition[] = [
   },
   {
     id: 'a4-frame',
+    kind: 'tool',
+  },
+  {
+    id: 'checklist',
     kind: 'tool',
   },
   {

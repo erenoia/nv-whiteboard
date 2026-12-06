@@ -1,3 +1,4 @@
+import { findBindingTarget, getElementAnchorPoint } from '../connectors';
 import { computeShapeBounds } from '../elements/shapeElement';
 import { createElementId, quantizeCoord } from '../math';
 import type { Point2D, ShapeElement, ShapeKind } from '../types';
@@ -119,7 +120,7 @@ export class ShapeTool implements ToolHandler {
     if (!this.startWorld || !this.startScreen || !this.activeShape) return;
     const dragDist = Math.hypot(pt.screenX - this.startScreen[0], pt.screenY - this.startScreen[1]);
 
-    const finalShape = this.buildShape(
+    let finalShape = this.buildShape(
       this.activeShape.shape,
       this.startWorld,
       [pt.worldX, pt.worldY],
@@ -127,6 +128,43 @@ export class ShapeTool implements ToolHandler {
       this.activeShape.strokeColor,
       this.activeShape.id
     );
+
+    if ((finalShape.shape === 'line' || finalShape.shape === 'arrow') && dragDist >= 4) {
+      const elements = ctx.getElements();
+      const endPt: Point2D = [finalShape.x2 ?? pt.worldX, finalShape.y2 ?? pt.worldY];
+      const startTarget = findBindingTarget(this.startWorld, elements);
+      const endTarget = findBindingTarget(endPt, elements);
+      if (startTarget || endTarget) {
+        const distinctEnd = endTarget && endTarget.id !== startTarget?.id ? endTarget : null;
+        let x1 = finalShape.x;
+        let y1 = finalShape.y;
+        let x2 = endPt[0];
+        let y2 = endPt[1];
+        if (startTarget) {
+          const anchor = getElementAnchorPoint(startTarget, endPt);
+          x1 = anchor[0];
+          y1 = anchor[1];
+        }
+        if (distinctEnd) {
+          const anchor = getElementAnchorPoint(distinctEnd, [x1, y1]);
+          x2 = anchor[0];
+          y2 = anchor[1];
+        }
+        finalShape = {
+          ...finalShape,
+          x: x1,
+          y: y1,
+          x2,
+          y2,
+          width: quantizeCoord(Math.abs(x2 - x1)),
+          height: quantizeCoord(Math.abs(y2 - y1)),
+          startBinding: startTarget ? { elementId: startTarget.id } : undefined,
+          endBinding: distinctEnd ? { elementId: distinctEnd.id } : undefined,
+          bounds: [0, 0, 0, 0],
+        };
+        finalShape.bounds = computeShapeBounds(finalShape);
+      }
+    }
 
     this.startWorld = null;
     this.startScreen = null;

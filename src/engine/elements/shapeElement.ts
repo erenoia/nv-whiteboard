@@ -324,6 +324,8 @@ export const shapeElementHandler: ElementHandler<ShapeElement> = {
         : {}),
       ...(element.fillEnabled ? { f: 1 } : {}),
       ...(element.locked ? { l: 1 } : {}),
+      ...(element.startBinding ? { sb: element.startBinding.elementId } : {}),
+      ...(element.endBinding ? { eb: element.endBinding.elementId } : {}),
     };
   },
 
@@ -355,6 +357,8 @@ export const shapeElementHandler: ElementHandler<ShapeElement> = {
     const opacity = typeof raw.o === 'number' ? clamp(raw.o, 0.05, 1) : undefined;
     const fillEnabled = Boolean(raw.f);
     const locked = Boolean(raw.l);
+    const startBinding = typeof raw.sb === 'string' && raw.sb ? { elementId: raw.sb } : undefined;
+    const endBinding = typeof raw.eb === 'string' && raw.eb ? { elementId: raw.eb } : undefined;
 
     const el: ShapeElement = {
       id: typeof raw.id === 'string' ? raw.id : '',
@@ -372,6 +376,8 @@ export const shapeElementHandler: ElementHandler<ShapeElement> = {
       ...(opacity !== undefined && opacity < 1 ? { opacity } : {}),
       ...(fillEnabled ? { fillEnabled: true } : {}),
       ...(locked ? { locked: true } : {}),
+      ...(startBinding ? { startBinding } : {}),
+      ...(endBinding ? { endBinding } : {}),
       bounds: [0, 0, 0, 0],
     };
     el.bounds = computeShapeBounds(el);

@@ -4,6 +4,7 @@ import {
   Cloud,
   CloudOff,
   Copy,
+  Folder,
   FolderSearch,
   Globe,
   Moon,
@@ -97,6 +98,7 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
   const renameBoard = useWhiteboardStore((s) => s.renameBoard);
   const toggleBoardPinned = useWhiteboardStore((s) => s.toggleBoardPinned);
   const updateBoardTags = useWhiteboardStore((s) => s.updateBoardTags);
+  const setBoardFolder = useWhiteboardStore((s) => s.setBoardFolder);
   const scanAndImportFiles = useWhiteboardStore((s) => s.scanAndImportFiles);
   const duplicateBoard = useWhiteboardStore((s) => s.duplicateBoard);
   const deleteBoard = useWhiteboardStore((s) => s.deleteBoard);
@@ -106,6 +108,10 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
   const darkMode = theme === 'dark';
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeFolderFilter, setActiveFolderFilter] = useState<string>('__all__');
+  const [customFolders, setCustomFolders] = useState<string[]>([]);
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
   const [activeTagFilter, setActiveTagFilter] = useState<string | null>(null);
   const [addingTagBoardId, setAddingTagBoardId] = useState<string | null>(null);
   const [newTagText, setNewTagText] = useState('');
@@ -117,6 +123,14 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
   const [scanning, setScanning] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const allFolders = useMemo(() => {
+    const set = new Set<string>(customFolders);
+    for (const b of boards) {
+      if (b.folder) set.add(b.folder);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [boards, customFolders]);
 
   const allTags = useMemo(() => {
     const set = new Set<string>();
@@ -131,12 +145,18 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
   const filteredBoards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = boards.filter((b) => {
+      if (activeFolderFilter === '__uncategorized__') {
+        if (b.folder) return false;
+      } else if (activeFolderFilter !== '__all__') {
+        if (b.folder !== activeFolderFilter) return false;
+      }
       if (activeTagFilter && !(b.tags && b.tags.includes(activeTagFilter))) {
         return false;
       }
       if (!q) return true;
       return (
         b.title.toLowerCase().includes(q) ||
+        Boolean(b.folder?.toLowerCase().includes(q)) ||
         Boolean(b.tags?.some((tag) => tag.toLowerCase().includes(q)))
       );
     });
@@ -146,7 +166,7 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
       if (pDiff !== 0) return pDiff;
       return b.updatedAt - a.updatedAt;
     });
-  }, [boards, searchQuery, activeTagFilter]);
+  }, [boards, searchQuery, activeTagFilter, activeFolderFilter]);
 
   const dateFormatter = useMemo(
     () =>
@@ -376,6 +396,111 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
 
           <div className="mb-4 flex items-center justify-between">
             <h1 className="text-xl font-semibold tracking-tight">{t.gallery.title}</h1>
+          </div>
+
+          {/* Board Folders Bar */}
+          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveFolderFilter('__all__')}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeFolderFilter === '__all__'
+                  ? 'border-blue-600 bg-blue-600 text-white'
+                  : darkMode
+                    ? 'border-zinc-700 bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800'
+                    : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
+              }`}
+            >
+              <Folder className="h-3.5 w-3.5" />
+              {t.gallery.allFolders}
+            </button>
+            {allFolders.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setActiveFolderFilter('__uncategorized__')}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  activeFolderFilter === '__uncategorized__'
+                    ? 'border-blue-600 bg-blue-600 text-white'
+                    : darkMode
+                      ? 'border-zinc-700 bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800'
+                      : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
+                }`}
+              >
+                {t.gallery.uncategorized}
+              </button>
+            )}
+            {allFolders.map((folder) => {
+              const active = activeFolderFilter === folder;
+              return (
+                <button
+                  key={folder}
+                  type="button"
+                  onClick={() => setActiveFolderFilter(active ? '__all__' : folder)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : darkMode
+                        ? 'border-zinc-700 bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800'
+                        : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
+                  }`}
+                >
+                  <Folder className="h-3.5 w-3.5" />
+                  {folder}
+                </button>
+              );
+            })}
+            {addingFolder ? (
+              <input
+                type="text"
+                autoFocus
+                value={newFolderName}
+                placeholder={t.gallery.folderPlaceholder}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    const trimmed = newFolderName.trim();
+                    setAddingFolder(false);
+                    setNewFolderName('');
+                    if (trimmed) {
+                      setCustomFolders((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                      setActiveFolderFilter(trimmed);
+                    }
+                  } else if (e.key === 'Escape') {
+                    setAddingFolder(false);
+                    setNewFolderName('');
+                  }
+                }}
+                onBlur={() => {
+                  const trimmed = newFolderName.trim();
+                  setAddingFolder(false);
+                  setNewFolderName('');
+                  if (trimmed) {
+                    setCustomFolders((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                    setActiveFolderFilter(trimmed);
+                  }
+                }}
+                className={`h-8 w-32 rounded-xl border px-2.5 text-xs outline-none ${
+                  darkMode
+                    ? 'border-zinc-700 bg-zinc-800 text-zinc-100'
+                    : 'border-zinc-300 bg-white text-zinc-800'
+                }`}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingFolder(true);
+                  setNewFolderName('');
+                }}
+                className={`inline-flex items-center gap-1 rounded-xl border border-dashed px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  darkMode
+                    ? 'border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
+                    : 'border-zinc-300 text-zinc-500 hover:border-zinc-400 hover:text-zinc-800'
+                }`}
+              >
+                {t.gallery.newFolder}
+              </button>
+            )}
           </div>
 
           {/* 1-Click Tag Filter Pill Bar */}
@@ -642,10 +767,28 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
 
                       {/* Card Actions */}
                       <div
-                        className={`mt-3 flex items-center justify-end gap-1 border-t pt-2.5 ${
+                        className={`mt-3 flex items-center justify-between gap-1 border-t pt-2.5 ${
                           darkMode ? 'border-zinc-800/80' : 'border-zinc-100'
                         }`}
                       >
+                        <select
+                          aria-label={t.gallery.moveToFolder}
+                          value={board.folder ?? ''}
+                          onChange={(e) => void setBoardFolder(board.id, e.target.value || undefined)}
+                          className={`max-w-[110px] truncate rounded-lg border px-1.5 py-1 text-[10px] font-medium outline-none ${
+                            darkMode
+                              ? 'border-zinc-700 bg-zinc-800 text-zinc-300'
+                              : 'border-zinc-200 bg-zinc-50 text-zinc-600'
+                          }`}
+                        >
+                          <option value="">{t.gallery.uncategorized}</option>
+                          {allFolders.map((f) => (
+                            <option key={f} value={f}>
+                              {f}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex items-center gap-1">
                         <button
                           type="button"
                           title={board.pinned ? t.gallery.unpinBoard : t.gallery.pinBoard}
@@ -703,6 +846,7 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
+                        </div>
                       </div>
                     </div>
                   </article>

@@ -928,7 +928,7 @@ export function CanvasStage() {
     };
   }, [scheduleRender]);
 
-  // Non-passive wheel listener for smooth zoom toward cursor
+  // Non-passive wheel listener: pan by default, zoom on Ctrl/Cmd+wheel or trackpad pinch
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -939,13 +939,30 @@ export function CanvasStage() {
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
 
+      let deltaX = e.deltaX;
       let deltaY = e.deltaY;
-      if (e.deltaMode === 1) deltaY *= 16;
-      else if (e.deltaMode === 2) deltaY *= 100;
+      if (e.deltaMode === 1) {
+        deltaX *= 16;
+        deltaY *= 16;
+      } else if (e.deltaMode === 2) {
+        deltaX *= 100;
+        deltaY *= 100;
+      }
 
-      const factor = Math.exp(-clamp(deltaY, -240, 240) * 0.0018);
       const state = useWhiteboardStore.getState();
-      state.zoomAtScreenPoint(state.camera.zoom * factor, sx, sy);
+      if (e.ctrlKey || e.metaKey) {
+        const factor = Math.exp(-clamp(deltaY, -240, 240) * 0.0018);
+        state.zoomAtScreenPoint(state.camera.zoom * factor, sx, sy);
+        return;
+      }
+
+      const panDx = e.shiftKey && deltaX === 0 ? deltaY : deltaX;
+      const panDy = e.shiftKey && deltaX === 0 ? 0 : deltaY;
+      state.setCamera({
+        ...state.camera,
+        x: state.camera.x - panDx,
+        y: state.camera.y - panDy,
+      });
     };
 
     canvas.addEventListener('wheel', onWheel, { passive: false });

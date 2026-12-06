@@ -211,6 +211,9 @@ export const ar = {
     pdfBadge: 'A4 متعدد',
     exportBackup: 'تنزيل .vn.gz',
     importBackup: 'استيراد .vn.gz',
+    importError: 'تعذر قراءة الملف. تأكد من صيغة ملف .vn.gz.',
+    importTooLarge: 'حجم الملف كبير جداً (الحد الأقصى 15 MB مضغوط / 25 MB بعد فك الضغط).',
+    importTooManyElements: 'تحتوي اللوحة على عناصر أكثر من الحد الأقصى المسموح به (25,000 عنصر).',
   },
   sync: {
     offlineBadge: 'غير متصل • محفوظ محلياً',

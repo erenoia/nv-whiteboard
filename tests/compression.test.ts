@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BoardArchiveError,
   compressBoardToGzip,
   decompressBoardFromGzip,
+  getImportErrorMessage,
   MAX_IMPORT_ELEMENTS,
 } from '../src/storage/compression';
 
@@ -49,5 +51,14 @@ describe('compression limits & roundtrip', () => {
     ).arrayBuffer();
 
     await expect(decompressBoardFromGzip(compressed)).rejects.toThrow(/maximum element count/i);
+
+    const tooLargeErr = new BoardArchiveError('FILE_TOO_LARGE', 'too big');
+    expect(
+      getImportErrorMessage(tooLargeErr, {
+        importError: 'format',
+        importTooLarge: 'too-large',
+        importTooManyElements: 'too-many',
+      })
+    ).toBe('too-large');
   });
 });

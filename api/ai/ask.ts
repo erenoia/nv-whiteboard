@@ -1,5 +1,3 @@
-import dns from 'node:dns/promises';
-import net from 'node:net';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sendJson } from '../auth/_shared.js';
 
@@ -19,14 +17,17 @@ const DEFAULT_VISION_FALLBACKS = [
 const MAX_BODY_BYTES = 2_500_000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQUESTS = 12;
+const DEFAULT_DAILY_MAX_REQUESTS = 500;
 const TTFT_TIMEOUT_MS = 8_500;
 const TOTAL_BUDGET_MS = 26_000;
 const MAX_TOKENS = 1000;
 
 export type AiSubject = 'general' | 'math' | 'physics' | 'science';
 
-// Fallback in-memory sliding-window guard when Upstash Redis is not configured
+// Fallback in-memory sliding-window & daily circuit-breaker when Upstash Redis is unavailable
 const ipRequests = new Map<string, number[]>();
+let dailyMemoryCounter = { dayKey: '', count: 0 };
+let warnedMissingUpstash = false;
 
 const STRICT_LATEX_RULE =
   'Always respond in the same language as the user (e.g. Arabic, English, French, Spanish, German, Chinese, Portuguese, Turkish). ' +
@@ -185,13 +186,34 @@ function getClientIp(req: IncomingMessage): string {
   return req.socket?.remoteAddress || 'unknown';
 }
 
-function isMemoryRateLimited(ip: string): boolean {
+function getDailyMaxRequests(): number {
+  const parsed = Number(process.env.AI_DAILY_MAX_REQUESTS);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return Math.floor(parsed);
+  }
+  return DEFAULT_DAILY_MAX_REQUESTS;
+}
+
+function getUtcDayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function checkMemoryLimits(ip: string, dailyLimit: number): 'ok' | 'rate' | 'daily' {
+  const dayKey = getUtcDayKey();
+  if (dailyMemoryCounter.dayKey !== dayKey) {
+    dailyMemoryCounter = { dayKey, count: 0 };
+  }
+  if (dailyMemoryCounter.count >= dailyLimit) {
+    return 'daily';
+  }
+  dailyMemoryCounter.count += 1;
+
   const now = Date.now();
   const timestamps = ipRequests.get(ip) ?? [];
   const recent = timestamps.filter((t) => now - t < RATE_WINDOW_MS);
   if (recent.length >= RATE_MAX_REQUESTS) {
     ipRequests.set(ip, recent);
-    return true;
+    return 'rate';
   }
   recent.push(now);
   ipRequests.set(ip, recent);
@@ -202,16 +224,19 @@ function isMemoryRateLimited(ip: string): boolean {
       }
     }
   }
-  return false;
+  return 'ok';
 }
 
-async function isRateLimited(ip: string): Promise<boolean> {
+async function checkSharedQuota(ip: string): Promise<'ok' | 'rate' | 'daily'> {
+  const dailyLimit = getDailyMaxRequests();
   const upstashUrl = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, '');
   const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
 
   if (upstashUrl && upstashToken) {
     const bucket = Math.floor(Date.now() / RATE_WINDOW_MS);
-    const key = `nv:rl:ai:${ip}:${bucket}`;
+    const dayKey = getUtcDayKey();
+    const ipKey = `nv:rl:ai:${ip}:${bucket}`;
+    const dailyKey = `nv:rl:ai:daily:${dayKey}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 2_000);
     try {
@@ -223,116 +248,44 @@ async function isRateLimited(ip: string): Promise<boolean> {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify([
-          ['INCR', key],
-          ['PEXPIRE', key, RATE_WINDOW_MS + 5_000, 'NX'],
+          ['INCR', ipKey],
+          ['PEXPIRE', ipKey, RATE_WINDOW_MS + 5_000, 'NX'],
+          ['INCR', dailyKey],
+          ['EXPIRE', dailyKey, 90_000, 'NX'],
         ]),
       });
       if (res.ok) {
         const data = (await res.json()) as Array<{ result?: unknown }>;
-        const count = Number(data?.[0]?.result ?? 0);
-        if (Number.isFinite(count) && count > 0) {
-          return count > RATE_MAX_REQUESTS;
+        const ipCount = Number(data?.[0]?.result ?? 0);
+        const dailyCount = Number(data?.[2]?.result ?? 0);
+        if (Number.isFinite(dailyCount) && dailyCount > dailyLimit) {
+          return 'daily';
         }
+        if (Number.isFinite(ipCount) && ipCount > RATE_MAX_REQUESTS) {
+          return 'rate';
+        }
+        if (ipCount > 0) {
+          return 'ok';
+        }
+      } else {
+        console.warn(`[ai-rate-limit] Upstash HTTP ${res.status}; falling back to memory limiter.`);
       }
-    } catch {
-      // Fall back to per-instance guard if Upstash is temporarily unreachable
+    } catch (err) {
+      console.warn('[ai-rate-limit] Upstash request failed; falling back to memory limiter:', err);
     } finally {
       clearTimeout(timer);
     }
+  } else if (
+    !warnedMissingUpstash &&
+    (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production')
+  ) {
+    warnedMissingUpstash = true;
+    console.warn(
+      '[ai-rate-limit] UPSTASH_REDIS_REST_URL/TOKEN not configured in production; using per-instance memory rate limiter.'
+    );
   }
 
-  return isMemoryRateLimited(ip);
-}
-
-function isBlockedIpv4(ip: string): boolean {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
-  if (!m) return true;
-  const parts = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
-  if (parts.some((n) => n < 0 || n > 255)) return true;
-  const [a, b] = parts;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a >= 224) return true; // Multicast & reserved
-  return false;
-}
-
-function extractMappedIpv4FromIpv6(ip: string): string | null {
-  const lower = ip.toLowerCase();
-  const dottedMatch = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(lower);
-  if (dottedMatch) return dottedMatch[1];
-
-  const hexMatch = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
-  if (hexMatch) {
-    const hi = parseInt(hexMatch[1], 16);
-    const lo = parseInt(hexMatch[2], 16);
-    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-  }
-
-  return null;
-}
-
-function isBlockedIpAddress(rawIp: string): boolean {
-  const ip = rawIp.toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
-  const ipVersion = net.isIP(ip);
-  if (ipVersion === 4) {
-    return isBlockedIpv4(ip);
-  }
-  if (ipVersion === 6) {
-    const mappedV4 = extractMappedIpv4FromIpv6(ip);
-    if (mappedV4) return isBlockedIpv4(mappedV4);
-
-    if (ip === '::' || ip === '::1') return true;
-    const firstHextetHex = ip.split(':')[0] || '0';
-    const firstHextet = parseInt(firstHextetHex, 16);
-    if (Number.isNaN(firstHextet)) return true;
-
-    // Unique local IPv6 (fc00::/7 -> 0xfc00..0xfdff)
-    if ((firstHextet & 0xfe00) === 0xfc00) return true;
-    // Link-local IPv6 (fe80::/10 -> 0xfe80..0xfebf)
-    if ((firstHextet & 0xffc0) === 0xfe80) return true;
-    // Multicast IPv6 (ff00::/8)
-    if ((firstHextet & 0xff00) === 0xff00) return true;
-    return false;
-  }
-  return true;
-}
-
-async function validateCustomBaseUrl(rawUrl: string): Promise<string | null> {
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'https:') return null;
-    if (parsed.username || parsed.password) return null;
-
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (
-      !host ||
-      host === 'localhost' ||
-      host.endsWith('.localhost') ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal')
-    ) {
-      return null;
-    }
-
-    if (net.isIP(host)) {
-      if (isBlockedIpAddress(host)) return null;
-    } else {
-      const records = await dns.lookup(host, { all: true });
-      if (!records || records.length === 0) return null;
-      for (const rec of records) {
-        if (isBlockedIpAddress(rec.address)) {
-          return null;
-        }
-      }
-    }
-
-    return parsed.toString().replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
+  return checkMemoryLimits(ip, dailyLimit);
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -681,6 +634,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const userModel = readHeader(req, 'x-ai-model');
   const userApiKey = readHeader(req, 'x-ai-api-key');
 
+  if (userBaseUrlRaw) {
+    sendJson(res, 400, {
+      error: 'Custom AI Base URLs are handled directly from the browser and are not accepted by the server proxy.',
+      code: 'CUSTOM_BASE_URL_DISALLOWED',
+    });
+    return;
+  }
+
   if (userModel && !userApiKey && !getAllowedServerModels().has(userModel)) {
     sendJson(res, 400, {
       error: 'Custom AI model requires your own API key (BYOK).',
@@ -689,23 +650,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  let baseUrl = (process.env.AI_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '');
-  if (userBaseUrlRaw) {
-    if (!userApiKey) {
-      sendJson(res, 400, {
-        error: 'Custom AI Base URL requires your own API key.',
-      });
-      return;
-    }
-    const validated = await validateCustomBaseUrl(userBaseUrlRaw);
-    if (!validated) {
-      sendJson(res, 400, {
-        error: 'Invalid custom AI Base URL. Must be a public https:// URL.',
-      });
-      return;
-    }
-    baseUrl = validated;
-  }
+  const baseUrl = (process.env.AI_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '');
 
   const serverApiKey = process.env.AI_API_KEY?.trim();
   const apiKey = userApiKey || serverApiKey;
@@ -722,7 +667,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   // Only rate-limit shared server quota (BYOK users call upstream directly or use their own key)
   if (!userApiKey) {
     const ip = getClientIp(req);
-    if (await isRateLimited(ip)) {
+    const quotaStatus = await checkSharedQuota(ip);
+    if (quotaStatus === 'daily') {
+      sendJson(res, 429, {
+        error:
+          'Daily free AI quota reached. Add a BYOK API key or switch to Local Ollama in Settings.',
+        code: 'DAILY_LIMIT_REACHED',
+      });
+      return;
+    }
+    if (quotaStatus === 'rate') {
       sendJson(res, 429, {
         error:
           'Rate limit exceeded. Wait a minute, add a BYOK API key, or switch to Local Ollama in Settings.',

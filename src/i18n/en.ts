@@ -363,6 +363,8 @@ export const en = {
     importBackup: 'Import .vn.gz',
     emptyBoard: 'Draw something first to export an image.',
     importError: 'Could not read .vn.gz file. Please check the file format.',
+    importTooLarge: 'File is too large (max 15 MB compressed / 25 MB uncompressed).',
+    importTooManyElements: 'Board exceeds maximum supported element limit (25,000 elements).',
   },
   pwaUpdate: {
     available: 'App update available',

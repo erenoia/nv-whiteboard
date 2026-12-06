@@ -6,6 +6,7 @@ import {
   compressBoardToGzip,
   decompressBoardFromGzip,
   formatByteSize,
+  getImportErrorMessage,
 } from '../storage/compression';
 import { useWhiteboardStore } from '../store/whiteboardStore';
 
@@ -136,8 +137,8 @@ export function ExportMenu() {
       const decoded = await decompressBoardFromGzip(buffer);
       await importBoardArchive(decoded, true);
       setOpen(false);
-    } catch {
-      setStatusMessage(t.exportMenu.importError);
+    } catch (err) {
+      setStatusMessage(getImportErrorMessage(err, t.exportMenu));
     }
   };
 

@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { LOCALE_OPTIONS, useTranslation, type SupportedLocale } from '../i18n';
 import type { BoardRecord, SyncStatus } from '../storage/boardDb';
-import { decompressBoardFromGzip } from '../storage/compression';
+import { decompressBoardFromGzip, getImportErrorMessage } from '../storage/compression';
 import { collectFilesFromDirectoryHandle } from '../storage/folderScanner';
 import { useWhiteboardStore } from '../store/whiteboardStore';
 import { AppLogo } from './AppLogo';
@@ -179,8 +179,8 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
       const buffer = await file.arrayBuffer();
       const decoded = await decompressBoardFromGzip(buffer);
       await importBoardArchive(decoded, true);
-    } catch {
-      setImportError(t.exportMenu.importError);
+    } catch (err) {
+      setImportError(getImportErrorMessage(err, t.exportMenu));
     }
   };
 

@@ -11,6 +11,36 @@ export const MAX_COMPRESSED_BYTES = 15 * 1024 * 1024;
 export const MAX_DECOMPRESSED_BYTES = 25 * 1024 * 1024;
 export const MAX_IMPORT_ELEMENTS = 25_000;
 
+export type BoardArchiveErrorCode =
+  | 'FILE_TOO_LARGE'
+  | 'TOO_MANY_ELEMENTS'
+  | 'INVALID_FORMAT';
+
+export class BoardArchiveError extends Error {
+  readonly code: BoardArchiveErrorCode;
+
+  constructor(code: BoardArchiveErrorCode, message: string) {
+    super(message);
+    this.name = 'BoardArchiveError';
+    this.code = code;
+  }
+}
+
+export function getImportErrorMessage(
+  err: unknown,
+  labels: {
+    importError: string;
+    importTooLarge: string;
+    importTooManyElements: string;
+  }
+): string {
+  if (err instanceof BoardArchiveError) {
+    if (err.code === 'FILE_TOO_LARGE') return labels.importTooLarge;
+    if (err.code === 'TOO_MANY_ELEMENTS') return labels.importTooManyElements;
+  }
+  return labels.importError;
+}
+
 export interface NvnBoardArchive {
   v: 1;
   id?: string;
@@ -93,7 +123,10 @@ export async function decompressBoardFromGzip(
 ): Promise<DecodedBoardArchive> {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (bytes.byteLength > MAX_COMPRESSED_BYTES) {
-    throw new Error(`Compressed board archive exceeds limit (${MAX_COMPRESSED_BYTES} bytes)`);
+    throw new BoardArchiveError(
+      'FILE_TOO_LARGE',
+      `Compressed board archive exceeds limit (${MAX_COMPRESSED_BYTES} bytes)`
+    );
   }
 
   const decompressedStream = new Blob([new Uint8Array(bytes)])
@@ -112,7 +145,10 @@ export async function decompressBoardFromGzip(
       totalBytes += value.byteLength;
       if (totalBytes > MAX_DECOMPRESSED_BYTES) {
         await reader.cancel().catch(() => undefined);
-        throw new Error(`Decompressed board archive exceeds limit (${MAX_DECOMPRESSED_BYTES} bytes)`);
+        throw new BoardArchiveError(
+          'FILE_TOO_LARGE',
+          `Decompressed board archive exceeds limit (${MAX_DECOMPRESSED_BYTES} bytes)`
+        );
       }
       chunks.push(value);
     }
@@ -131,10 +167,13 @@ export async function decompressBoardFromGzip(
   const parsed = JSON.parse(text) as Partial<NvnBoardArchive>;
 
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.elements)) {
-    throw new Error('Invalid .vn.gz board archive');
+    throw new BoardArchiveError('INVALID_FORMAT', 'Invalid .vn.gz board archive');
   }
   if (parsed.elements.length > MAX_IMPORT_ELEMENTS) {
-    throw new Error(`Board archive exceeds maximum element count (${MAX_IMPORT_ELEMENTS})`);
+    throw new BoardArchiveError(
+      'TOO_MANY_ELEMENTS',
+      `Board archive exceeds maximum element count (${MAX_IMPORT_ELEMENTS})`
+    );
   }
 
   const background: CanvasBackground =

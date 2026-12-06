@@ -67,7 +67,7 @@ nvn-whiteboard/
 - **AI Proxy (`/api/ai/ask`):**
   - Default server-key mode enforces a strict model allowlist (`AI_ALLOWED_MODELS` + configured env defaults); custom models require a user-supplied BYOK key.
   - BYOK and Local Ollama/LM Studio requests run **directly from the browser**, keeping user API keys off the server.
-  - Shared rate limiting supports **Upstash Redis REST** (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) with an in-memory fallback; **Vercel Firewall** rules can be layered in front for edge-level IP throttling.
+  - Shared rate limiting supports **Upstash Redis REST** (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) with a global UTC daily cap (`AI_DAILY_MAX_REQUESTS`); in-memory fallback is **for local development only** and does not enforce a unified global cap across multiple serverless instances (set `AI_REQUIRE_SHARED_RATE_LIMIT=true` in public production once Upstash is provisioned). Client IP resolution prioritizes Vercel's trusted edge headers (`x-vercel-forwarded-for`, `x-real-ip`) before `x-forwarded-for`.
   - Custom server-routed endpoints undergo DNS lookup validation (blocking private/loopback/link-local IPv4, IPv6 ULA `fc00::/7`, and IPv4-mapped IPv6 addresses) and `redirect: 'manual'`.
   - A unified **26s total request budget** keeps multi-model fallbacks under Vercel's 30s function limit, and mid-stream failures emit explicit SSE `error` events.
 - **OAuth 2.0 + PKCE (`/api/auth/*`):**

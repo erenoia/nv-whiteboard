@@ -176,7 +176,19 @@ function resolveCandidateModels(
   }
 }
 
-function getClientIp(req: IncomingMessage): string {
+export function getClientIp(req: IncomingMessage): string {
+  // On Vercel, x-vercel-forwarded-for and x-real-ip are set/overwritten by Vercel Edge
+  const vercelFwd = req.headers['x-vercel-forwarded-for'];
+  const rawVercel = Array.isArray(vercelFwd) ? vercelFwd[0] : vercelFwd;
+  if (rawVercel) {
+    const first = rawVercel.split(',')[0]?.trim();
+    if (first) return first;
+  }
+
+  const realIp = req.headers['x-real-ip'];
+  const rawReal = (Array.isArray(realIp) ? realIp[0] : realIp)?.trim();
+  if (rawReal) return rawReal;
+
   const fwd = req.headers['x-forwarded-for'];
   const raw = Array.isArray(fwd) ? fwd[0] : fwd;
   if (raw) {
@@ -227,10 +239,11 @@ function checkMemoryLimits(ip: string, dailyLimit: number): 'ok' | 'rate' | 'dai
   return 'ok';
 }
 
-async function checkSharedQuota(ip: string): Promise<'ok' | 'rate' | 'daily'> {
+async function checkSharedQuota(ip: string): Promise<'ok' | 'rate' | 'daily' | 'unavailable'> {
   const dailyLimit = getDailyMaxRequests();
   const upstashUrl = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, '');
   const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const requireSharedRedis = process.env.AI_REQUIRE_SHARED_RATE_LIMIT === 'true';
 
   if (upstashUrl && upstashToken) {
     const bucket = Math.floor(Date.now() / RATE_WINDOW_MS);
@@ -275,14 +288,15 @@ async function checkSharedQuota(ip: string): Promise<'ok' | 'rate' | 'daily'> {
     } finally {
       clearTimeout(timer);
     }
-  } else if (
-    !warnedMissingUpstash &&
-    (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production')
-  ) {
-    warnedMissingUpstash = true;
-    console.warn(
-      '[ai-rate-limit] UPSTASH_REDIS_REST_URL/TOKEN not configured in production; using per-instance memory rate limiter.'
-    );
+    if (requireSharedRedis) return 'unavailable';
+  } else {
+    if (requireSharedRedis) return 'unavailable';
+    if (!warnedMissingUpstash && (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production')) {
+      warnedMissingUpstash = true;
+      console.warn(
+        '[ai-rate-limit] UPSTASH_REDIS_REST_URL/TOKEN not configured: in-memory limits apply per-instance only (development-grade) and do not enforce a global cap across multiple serverless instances.'
+      );
+    }
   }
 
   return checkMemoryLimits(ip, dailyLimit);
@@ -437,10 +451,15 @@ async function attemptUpstreamRequest(params: {
     }
 
     if (!upstreamRes.ok) {
-      clearAllTimers();
-      const errJson = (await upstreamRes.json().catch(() => ({}))) as {
-        error?: { message?: string };
-      };
+      clearTtftTimer();
+      let errJson: { error?: { message?: string } } = {};
+      try {
+        errJson = (await upstreamRes.json()) as { error?: { message?: string } };
+      } catch (err) {
+        if (controller.signal.aborted) throw err;
+      } finally {
+        clearAllTimers();
+      }
       const status =
         upstreamRes.status >= 400 && upstreamRes.status < 500 ? upstreamRes.status : 502;
       return {
@@ -571,12 +590,20 @@ async function attemptUpstreamRequest(params: {
     }
 
     // Fallback when upstream returns regular JSON (non-streamed or stream: false)
-    clearAllTimers();
-    const data = (await upstreamRes.json().catch(() => ({}))) as {
+    // Keep overallTimer active until body read finishes so stalled bodies still time out
+    clearTtftTimer();
+    let data: {
       choices?: Array<{ message?: { content?: unknown } }>;
       error?: { message?: string };
       model?: string;
-    };
+    } = {};
+    try {
+      data = (await upstreamRes.json()) as typeof data;
+    } catch (err) {
+      if (controller.signal.aborted) throw err;
+    } finally {
+      clearAllTimers();
+    }
 
     const replyText = extractContentText(data.choices?.[0]?.message?.content).trim();
     const resolvedModel = data.model?.trim() || model;
@@ -668,6 +695,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (!userApiKey) {
     const ip = getClientIp(req);
     const quotaStatus = await checkSharedQuota(ip);
+    if (quotaStatus === 'unavailable') {
+      sendJson(res, 503, {
+        error: 'Shared rate-limit store is required and temporarily unavailable.',
+        code: 'RATE_LIMIT_UNAVAILABLE',
+      });
+      return;
+    }
     if (quotaStatus === 'daily') {
       sendJson(res, 429, {
         error:

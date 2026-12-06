@@ -4,12 +4,15 @@ import {
   getAssetRecord,
   listAllBoardRecordsForSync,
   purgeBoardRecord,
+  saveAssetRecord,
   saveBoard,
   type BoardRecord,
+  type AssetRecord,
 } from '../storage/boardDb';
 import { compressBoardToGzip, decompressBoardFromGzip } from '../storage/compression';
 import {
   deleteDriveFile,
+  downloadDriveAssetByFileId,
   downloadDriveFile,
   DriveAuthError,
   fetchServerAuthToken,
@@ -125,13 +128,71 @@ export function resolveSyncDecision(
   return 'noop';
 }
 
+export async function ensureBoardAssetsDownloaded(
+  elements: readonly BoardRecord['elements'][number][],
+  deps: {
+    remoteAssets: ReadonlyMap<string, string>;
+    getLocalAsset: (assetId: string) => Promise<AssetRecord | undefined>;
+    downloadRemoteAsset: (fileId: string) => Promise<Blob | null>;
+    saveLocalAsset: (asset: AssetRecord) => Promise<void>;
+  }
+): Promise<number> {
+  let downloadedCount = 0;
+  const seen = new Set<string>();
+
+  for (const el of elements) {
+    if (el.type !== 'image' || !el.assetId || seen.has(el.assetId)) continue;
+    seen.add(el.assetId);
+
+    const existing = await deps.getLocalAsset(el.assetId);
+    if (existing) continue;
+
+    const remoteFileId = deps.remoteAssets.get(el.assetId);
+    if (!remoteFileId) continue;
+
+    const blob = await deps.downloadRemoteAsset(remoteFileId).catch(() => null);
+    if (!blob) continue;
+
+    let width = Math.max(1, Math.round(el.width));
+    let height = Math.max(1, Math.round(el.height));
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bmp = await createImageBitmap(blob);
+        width = bmp.width;
+        height = bmp.height;
+        bmp.close();
+      } catch {
+        // Fall back to element dimensions
+      }
+    }
+
+    await deps.saveLocalAsset({
+      id: el.assetId,
+      blob,
+      width,
+      height,
+      updatedAt: Date.now(),
+    });
+    downloadedCount++;
+  }
+
+  return downloadedCount;
+}
+
 async function pullRemoteIntoLocal(
   token: string,
   local: BoardRecord,
-  remote: DriveFileMeta
+  remote: DriveFileMeta,
+  remoteAssets: ReadonlyMap<string, string>
 ): Promise<BoardRecord> {
   const buffer = await downloadDriveFile(token, remote.id);
   const decoded = await decompressBoardFromGzip(buffer);
+  await ensureBoardAssetsDownloaded(decoded.elements, {
+    remoteAssets,
+    getLocalAsset: getAssetRecord,
+    downloadRemoteAsset: (fileId) => downloadDriveAssetByFileId(token, fileId),
+    saveLocalAsset: saveAssetRecord,
+  });
   const remoteUpdated = remote.updatedAt ?? remote.modifiedTimeMs;
   const updatedLocal: BoardRecord = {
     ...local,
@@ -155,9 +216,10 @@ async function pullRemoteIntoLocal(
 
 async function runSyncPass(token: string): Promise<SyncResult> {
   const folderId = await findOrCreateAppFolder(token);
-  const [remoteFiles, localRecords] = await Promise.all([
+  const [remoteFiles, localRecords, remoteAssets] = await Promise.all([
     listDriveBoardFiles(token, folderId),
     listAllBoardRecordsForSync(),
+    listDriveAssetFiles(token, folderId),
   ]);
 
   const remoteByFileId = new Map<string, DriveFileMeta>();
@@ -213,7 +275,7 @@ async function runSyncPass(token: string): Promise<SyncResult> {
             elements: record.elements,
           });
           await uploadLocalRecord(token, folderId, conflictCopy);
-          await pullRemoteIntoLocal(token, record, liveRemote);
+          await pullRemoteIntoLocal(token, record, liveRemote, remoteAssets);
           uploaded++;
           downloaded++;
         } else {
@@ -224,7 +286,7 @@ async function runSyncPass(token: string): Promise<SyncResult> {
           uploaded++;
         }
       } else if (remoteUpdated > record.updatedAt + TIMESTAMP_TOLERANCE_MS) {
-        await pullRemoteIntoLocal(token, record, matchedRemote);
+        await pullRemoteIntoLocal(token, record, matchedRemote, remoteAssets);
         downloaded++;
       } else if (
         record.syncStatus !== 'synced' ||
@@ -260,6 +322,12 @@ async function runSyncPass(token: string): Promise<SyncResult> {
 
     const buffer = await downloadDriveFile(token, remote.id);
     const decoded = await decompressBoardFromGzip(buffer);
+    await ensureBoardAssetsDownloaded(decoded.elements, {
+      remoteAssets,
+      getLocalAsset: getAssetRecord,
+      downloadRemoteAsset: (fileId) => downloadDriveAssetByFileId(token, fileId),
+      saveLocalAsset: saveAssetRecord,
+    });
     await createBoardRecord({
       id: decoded.id ?? remote.boardId ?? createElementId(),
       title: decoded.title,
@@ -292,7 +360,6 @@ async function runSyncPass(token: string): Promise<SyncResult> {
   }
 
   if (referencedAssetIds.size > 0) {
-    const remoteAssets = await listDriveAssetFiles(token, folderId);
     for (const assetId of referencedAssetIds) {
       if (remoteAssets.has(assetId)) continue;
       const localAsset = await getAssetRecord(assetId);

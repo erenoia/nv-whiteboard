@@ -489,6 +489,18 @@ export async function uploadDriveAssetFile(
   return json.id;
 }
 
+export async function downloadDriveAssetByFileId(
+  token: string,
+  fileId: string
+): Promise<Blob | null> {
+  const fileRes = await driveFetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+    token
+  );
+  if (!fileRes.ok) return null;
+  return fileRes.blob();
+}
+
 export async function downloadDriveAssetByAssetId(
   assetId: string
 ): Promise<Blob | null> {

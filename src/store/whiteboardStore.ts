@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { computeUnionBounds } from '../engine/tools/selectTool';
-import { formatMathForBoard } from '../utils/mathFormat';
+import { formatMathForBoard, parseAiSolutionBlocks } from '../utils/mathFormat';
 import {
   alignHandwritingStrokes,
   clamp,
@@ -602,6 +602,7 @@ interface WhiteboardState {
   insertPdfPage: (pageNumber: number, worldCenter?: Point2D) => Promise<void>;
   insertCalculatorText: (text: string) => void;
   insertFormulaToBoard: (latex: string) => void;
+  insertAiSolutionToBoard: (markdownText: string) => void;
   insertGraphToBoard: (
     expressions: GraphCurveSpec[],
     domain: [number, number],
@@ -1421,6 +1422,120 @@ export const useWhiteboardStore = create<WhiteboardState>((set, get) => {
       };
       get().addElement(el);
       set({ activeTool: 'select', selectedIds: [el.id], openPopover: null });
+    },
+
+    insertAiSolutionToBoard: (markdownText) => {
+      const blocks = parseAiSolutionBlocks(markdownText);
+      if (blocks.length === 0) return;
+
+      if (blocks.length === 1 && blocks[0].kind === 'formula') {
+        get().insertFormulaToBoard(blocks[0].latex);
+        return;
+      }
+      if (blocks.length === 1 && blocks[0].kind === 'text') {
+        get().insertCalculatorText(blocks[0].text);
+        return;
+      }
+
+      const { camera, theme, elements } = get();
+      const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+      const [cx, cy] = screenToWorld(vw / 2, vh / 2, camera);
+      const fontSize = resolveBoardInsertFontSize(elements, camera, vw, vh);
+      const formulaScale = clamp(Math.round((fontSize / 24) * 100) / 100, 0.5, 4);
+      const visibleWorldW = vw / Math.max(0.25, camera.zoom);
+      const textWidth = quantizeCoord(
+        clamp(Math.min(540 * (fontSize / 24), visibleWorldW * 0.62), 340, 720)
+      );
+      const gapY = Math.round(fontSize * 0.55);
+      const color = theme === 'dark' ? '#F4F4F5' : '#111827';
+
+      type PlannedItem =
+        | { kind: 'text'; text: string; width: number; height: number }
+        | { kind: 'formula'; latex: string; width: number; height: number };
+
+      const planned: PlannedItem[] = [];
+      let totalHeight = 0;
+      let maxBlockWidth = textWidth;
+
+      for (const block of blocks) {
+        if (block.kind === 'formula') {
+          const measured = measureFormulaBox(block.latex);
+          const width = quantizeCoord(measured.width * formulaScale);
+          const height = quantizeCoord(measured.height * formulaScale);
+          planned.push({ kind: 'formula', latex: block.latex, width, height });
+          totalHeight += height;
+          maxBlockWidth = Math.max(maxBlockWidth, width);
+        } else {
+          const measured = computeTextBounds(0, 0, textWidth, block.text, fontSize);
+          planned.push({
+            kind: 'text',
+            text: block.text,
+            width: textWidth,
+            height: measured.height,
+          });
+          totalHeight += measured.height;
+        }
+      }
+      totalHeight += Math.max(0, planned.length - 1) * gapY;
+
+      const maxViewportStartOffset = Math.max(80, (vh * 0.38) / Math.max(0.25, camera.zoom));
+      const desiredStartX = quantizeCoord(cx - maxBlockWidth / 2);
+      const desiredStartY = quantizeCoord(
+        cy - Math.min(totalHeight / 2, maxViewportStartOffset)
+      );
+      const [baseX, baseY] = staggerInsertPosition(elements, desiredStartX, desiredStartY);
+
+      let cursorY = baseY;
+      const newElements: CanvasElement[] = [];
+
+      for (const item of planned) {
+        const y = quantizeCoord(cursorY);
+        if (item.kind === 'formula') {
+          newElements.push({
+            id: createElementId(),
+            type: 'formula',
+            latex: item.latex,
+            x: baseX,
+            y,
+            width: item.width,
+            height: item.height,
+            scale: formulaScale,
+            color,
+            bounds: computeFormulaBounds(baseX, y, item.width, item.height),
+          });
+        } else {
+          const measured = computeTextBounds(baseX, y, item.width, item.text, fontSize);
+          newElements.push({
+            id: createElementId(),
+            type: 'text',
+            x: baseX,
+            y,
+            width: item.width,
+            height: measured.height,
+            fontSize,
+            color,
+            text: item.text,
+            bounds: measured.bounds,
+          });
+        }
+        cursorY += item.height + gapY;
+      }
+
+      set((state) => {
+        const patch: HistoryPatch = { kind: 'add-many', elements: newElements };
+        const nextPast = [...state.past, patch];
+        if (nextPast.length > MAX_HISTORY) nextPast.shift();
+        return {
+          elements: [...state.elements, ...newElements],
+          past: nextPast,
+          future: [],
+          activeTool: 'select',
+          selectedIds: newElements.map((e) => e.id),
+          openPopover: null,
+        };
+      });
+      triggerDebouncedSave();
     },
 
     insertImageFile: async (file, worldCenter) => {

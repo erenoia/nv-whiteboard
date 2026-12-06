@@ -285,6 +285,90 @@ export function normalizeLatexDelimiters(markdown: string): string {
 }
 
 /**
+ * Unwraps a LaTeX command such as `\boxed{...}` (supporting nested braces)
+ * so plain-text board blocks never retain raw `\boxed{...}` wrappers.
+ */
+function unwrapLatexBraceCommand(input: string, cmd: string): string {
+  const needle = `\\${cmd}`;
+  let out = input;
+  let searchFrom = 0;
+
+  while (true) {
+    const idx = out.indexOf(needle, searchFrom);
+    if (idx === -1) break;
+    const afterCmd = idx + needle.length;
+    if (afterCmd < out.length && /[A-Za-z]/.test(out[afterCmd])) {
+      searchFrom = afterCmd;
+      continue;
+    }
+    let braceStart = afterCmd;
+    while (braceStart < out.length && /\s/.test(out[braceStart])) braceStart++;
+    if (out[braceStart] !== '{') {
+      searchFrom = afterCmd;
+      continue;
+    }
+    let depth = 0;
+    let braceEnd = -1;
+    for (let i = braceStart; i < out.length; i++) {
+      if (out[i] === '{') depth++;
+      else if (out[i] === '}') {
+        depth--;
+        if (depth === 0) {
+          braceEnd = i;
+          break;
+        }
+      }
+    }
+    if (braceEnd === -1) {
+      searchFrom = afterCmd;
+      continue;
+    }
+    const inner = out.slice(braceStart + 1, braceEnd).trim();
+    out = out.slice(0, idx) + inner + out.slice(braceEnd + 1);
+    searchFrom = idx;
+  }
+
+  return out;
+}
+
+export type AiSolutionBlock =
+  | { kind: 'text'; text: string }
+  | { kind: 'formula'; latex: string };
+
+/**
+ * Splits an AI Markdown/LaTeX reply into clean prose/step text blocks and
+ * standalone display-math KaTeX blocks (`$$...$$`) for multi-element board insertion.
+ */
+export function parseAiSolutionBlocks(rawReply: string): AiSolutionBlock[] {
+  const normalized = normalizeLatexDelimiters(rawReply);
+  if (!normalized.trim()) return [];
+
+  const blocks: AiSolutionBlock[] = [];
+  const parts = normalized.split(/\$\$([\s\S]*?)\$\$/g);
+
+  for (let i = 0; i < parts.length; i++) {
+    const chunk = parts[i].trim();
+    if (!chunk) continue;
+
+    if (i % 2 === 1) {
+      blocks.push({ kind: 'formula', latex: chunk });
+      continue;
+    }
+
+    // Split multi-paragraph prose into readable step blocks
+    const paragraphs = chunk.split(/\n{2,}/);
+    for (const para of paragraphs) {
+      const formatted = formatMathForBoard(para);
+      if (formatted) {
+        blocks.push({ kind: 'text', text: formatted });
+      }
+    }
+  }
+
+  return blocks;
+}
+
+/**
  * Formats plain-text mathematical expressions (from AI answers or the Calculator)
  * into clean Unicode typography for insertion onto the whiteboard.
  */
@@ -303,8 +387,11 @@ export function formatMathForBoard(input: string): string {
     .replace(/^\s*[-*]\s+/gm, '• ')
     .replace(/^---+$/gm, '');
 
-  // Convert common LaTeX fractions/roots/operators/functions cleanly
-  out = out.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\s*\{([^{}]*)\}/g, '$1');
+  // Unwrap \boxed{...} and text-style LaTeX commands cleanly (even with nested braces)
+  out = unwrapLatexBraceCommand(out, 'boxed');
+  out = out
+    .replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\s*\{([^{}]*)\}/g, '$1')
+    .replace(/\\([%_])/g, '$1');
   out = out.replace(/\\d?frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g, (_m, num: string, den: string) => {
     const n = num.trim();
     const d = den.trim();

@@ -99,8 +99,8 @@ export function AiAssistantDrawer() {
   const elements = useWhiteboardStore((s) => s.elements);
   const camera = useWhiteboardStore((s) => s.camera);
   const activeBoardTitle = useWhiteboardStore((s) => s.activeBoardTitle);
-  const insertCalculatorText = useWhiteboardStore((s) => s.insertCalculatorText);
   const insertFormulaToBoard = useWhiteboardStore((s) => s.insertFormulaToBoard);
+  const insertAiSolutionToBoard = useWhiteboardStore((s) => s.insertAiSolutionToBoard);
   const theme = useWhiteboardStore((s) => s.theme);
 
   const [readBoardContext, setReadBoardContext] = useState(true);
@@ -650,12 +650,8 @@ export function AiAssistantDrawer() {
 
   const handleInsertReply = (text: string) => {
     const trimmed = text.trim();
-    const displayMatch = /^\$\$([\s\S]+?)\$\$$/.exec(trimmed);
-    if (displayMatch) {
-      insertFormulaToBoard(displayMatch[1].trim());
-      return;
-    }
-    insertCalculatorText(trimmed);
+    if (!trimmed) return;
+    insertAiSolutionToBoard(trimmed);
   };
 
   const subjectOptions: Array<{ id: AiSubject; label: string }> = [

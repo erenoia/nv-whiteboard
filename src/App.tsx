@@ -10,6 +10,7 @@ import { GalleryView } from './components/GalleryView';
 import { InlineTextEditor } from './components/InlineTextEditor';
 import { PrivacyView } from './components/PrivacyView';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
+import { QuickTipsModal, TIPS_SEEN_STORAGE_KEY } from './components/QuickTipsModal';
 import { SelectionContextBar } from './components/SelectionContextBar';
 import { TopControls } from './components/TopControls';
 import { ZoomControls } from './components/ZoomControls';
@@ -33,6 +34,28 @@ export function App() {
   const setOnlineStatus = useWhiteboardStore((s) => s.setOnlineStatus);
 
   const darkMode = theme === 'dark';
+
+  const [tipsOpen, setTipsOpen] = useState(false);
+
+  useEffect(() => {
+    if (currentView !== 'editor') return;
+    try {
+      if (window.localStorage.getItem(TIPS_SEEN_STORAGE_KEY) !== '1') {
+        setTipsOpen(true);
+      }
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+  }, [currentView]);
+
+  const handleCloseTips = useCallback(() => {
+    setTipsOpen(false);
+    try {
+      window.localStorage.setItem(TIPS_SEEN_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const navigate = useCallback((path: string) => {
     if (window.location.pathname !== path) {
@@ -141,7 +164,7 @@ export function App() {
             className="pointer-events-none fixed inset-x-0 z-30 flex items-center justify-between gap-2"
           >
             <EditorHeader />
-            <TopControls />
+            <TopControls onOpenTips={() => setTipsOpen(true)} />
           </div>
 
           {/* Bottom-center Microsoft-Whiteboard-style floating toolbar */}
@@ -157,6 +180,8 @@ export function App() {
           <ZoomControls />
         </>
       )}
+
+      <QuickTipsModal open={tipsOpen} onClose={handleCloseTips} />
     </main>
   );
 }

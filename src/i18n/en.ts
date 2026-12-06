@@ -414,6 +414,28 @@ export const en = {
         'NV Whiteboard never sells, rents, shares, or analyzes your drawings or personal information with third parties, advertisers, or analytics trackers. You can disconnect Google Drive at any time using Sign Out or via your Google Account permissions.',
     },
   },
+  tips: {
+    buttonLabel: 'Quick tips',
+    title: 'Smart Shortcuts & Extra Features',
+    subtitle: 'Handy tricks beyond standard drawing tools',
+    close: 'Close tips',
+    cta: 'Got it, start drawing',
+    scribbleTitle: 'Scribble-to-Erase',
+    scribbleDesc:
+      'Scribble rapidly back and forth with any pen over ink or highlighter strokes to erase them without switching tools.',
+    snapTitle: 'Hold to Snap Shapes',
+    snapDesc:
+      'Draw a line, circle, rectangle, or triangle and pause briefly at the end to snap it into a clean geometric shape.',
+    connectorsTitle: 'Smart Connectors',
+    connectorsDesc:
+      'Draw an arrow or line between shapes, sticky notes, or cards—endpoints stay attached when you move connected items.',
+    toolsTitle: 'Double-Tap Tools & Extras (+)',
+    toolsDesc:
+      'Tap an active pen, eraser, or shape again for its settings. Open (+) for Ruler, Protractor, Checklist cards, and A4 frames.',
+    studyTitle: 'Scroll Zoom, AI Snip & Vector Export',
+    studyDesc:
+      'Use mouse wheel to zoom (Space + drag to pan), ask AI about any board region, or export crisp Vector SVG & PDF.',
+  },
 } as const;
 
 export type TranslationDictionary = typeof en;

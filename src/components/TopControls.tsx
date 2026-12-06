@@ -3,6 +3,7 @@ import {
   Eye,
   EyeOff,
   Grid3X3,
+  Lightbulb,
   Maximize2,
   Moon,
   MoreHorizontal,
@@ -22,7 +23,7 @@ import {
   type AiMode,
 } from '../store/whiteboardStore';
 
-export function TopControls() {
+export function TopControls({ onOpenTips }: { onOpenTips?: () => void }) {
   const { t, dir, locale, setLocale } = useTranslation();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [showByok, setShowByok] = useState(false);
@@ -157,6 +158,23 @@ export function TopControls() {
       >
         <Maximize2 className="h-3.5 w-3.5" />
       </button>
+
+      {/* Quick Tips Modal Launcher */}
+      {onOpenTips && (
+        <button
+          type="button"
+          title={t.tips.buttonLabel}
+          aria-label={t.tips.buttonLabel}
+          onClick={onOpenTips}
+          className={`flex h-9 w-9 items-center justify-center rounded-full border shadow-sm backdrop-blur-md transition-colors ${
+            darkMode
+              ? 'border-zinc-700/80 bg-zinc-900/85 text-amber-300 hover:bg-zinc-800'
+              : 'border-zinc-200/90 bg-white/88 text-amber-600 hover:bg-zinc-100'
+          }`}
+        >
+          <Lightbulb className="h-4 w-4" />
+        </button>
+      )}
 
       {/* Canvas Settings Popover (Hold-to-Snap Auto-Shapes) */}
       <div className="relative">

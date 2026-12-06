@@ -207,6 +207,7 @@ export const en = {
   shapes: {
     rect: 'Rectangle',
     ellipse: 'Circle / Ellipse',
+    triangle: 'Triangle',
     line: 'Line',
     arrow: 'Arrow',
     softFill: 'Fill',

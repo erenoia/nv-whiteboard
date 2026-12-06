@@ -25,6 +25,7 @@ import {
   StickyNote,
   Timer,
   Trash2,
+  Triangle,
   Type,
   Undo2,
 } from 'lucide-react';
@@ -350,7 +351,7 @@ export function FloatingToolbar() {
     ellipse: Circle,
     line: Minus,
     arrow: ArrowRight,
-    triangle: Square,
+    triangle: Triangle,
   };
   const ActiveShapeIcon = shapeIcons[activeShapeKind] ?? Square;
 
@@ -363,7 +364,7 @@ export function FloatingToolbar() {
     >
       <nav
         aria-label={t.aria.toolbar}
-        className={`flex max-w-[calc(100vw-1rem)] flex-wrap items-center justify-center gap-0.5 rounded-2xl border px-1.5 py-1 shadow-lg backdrop-blur-xl transition-colors sm:flex-nowrap sm:gap-1 sm:px-2 ${
+        className={`flex max-w-[calc(100vw-1rem)] flex-nowrap items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-2xl border px-1.5 py-1 shadow-lg backdrop-blur-xl transition-colors sm:gap-1 sm:px-2 ${
           darkMode
             ? 'border-zinc-700/80 bg-zinc-900/90 text-zinc-100'
             : 'border-zinc-200/90 bg-white/92 text-zinc-800'
@@ -513,7 +514,7 @@ export function FloatingToolbar() {
                   : 'border-zinc-200/90 bg-white/95 text-zinc-800'
               }`}
             >
-              {(['rect', 'ellipse', 'line', 'arrow'] as const).map((kind) => {
+              {(['rect', 'ellipse', 'triangle', 'line', 'arrow'] as const).map((kind) => {
                 const Icon = shapeIcons[kind];
                 const label = t.shapes[kind];
                 const isSelected = activeShapeKind === kind;

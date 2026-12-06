@@ -57,7 +57,7 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
                 : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
             }`}
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
             <span>{t.gallery.actions.backToBoards}</span>
           </button>
           <AppLogo darkMode={darkMode} className="hidden sm:inline-flex" />

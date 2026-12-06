@@ -47,7 +47,7 @@ export function EditorHeader() {
               : 'border-zinc-200/90 bg-white/88 text-zinc-700 hover:bg-zinc-100'
           }`}
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
           <span className="hidden xl:inline">{t.gallery.actions.backToBoards}</span>
         </button>
 

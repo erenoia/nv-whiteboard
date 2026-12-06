@@ -125,6 +125,7 @@ export const ar = {
   shapes: {
     rect: 'مستطيل',
     ellipse: 'دائرة / قطع ناقص',
+    triangle: 'مثلث',
     line: 'خط مستقيم',
     arrow: 'سهم',
     softFill: 'تعبئة',

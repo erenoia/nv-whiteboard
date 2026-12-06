@@ -778,7 +778,7 @@ export function CanvasStage() {
         rafIdRef.current = null;
       }
     };
-  }, [scheduleRender]);
+  }, [renderFrame]);
 
   // Keep high-DPI canvas sized accurately with ResizeObserver
   useEffect(() => {
@@ -799,7 +799,8 @@ export function CanvasStage() {
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       committedDirtyRef.current = true;
-      scheduleRender();
+      dirtyRef.current = true;
+      renderFrame();
     };
 
     updateSize();
@@ -811,7 +812,7 @@ export function CanvasStage() {
       observer.disconnect();
       window.removeEventListener('resize', updateSize);
     };
-  }, [scheduleRender]);
+  }, [renderFrame]);
 
   // Keyboard shortcuts (Space to pan, Undo/Redo, Duplicate, Delete, Tool hotkeys)
   useEffect(() => {
@@ -926,7 +927,7 @@ export function CanvasStage() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onWindowBlur);
     };
-  }, [scheduleRender]);
+  }, [renderFrame]);
 
   // Non-passive wheel listener: pan by default, zoom on Ctrl/Cmd+wheel or trackpad pinch
   useEffect(() => {

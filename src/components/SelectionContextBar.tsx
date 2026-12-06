@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   BringToFront,
   Check,
@@ -35,6 +36,8 @@ import { useWhiteboardStore } from '../store/whiteboardStore';
 
 export function SelectionContextBar() {
   const { t } = useTranslation();
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [barWidth, setBarWidth] = useState(380);
   const elements = useWhiteboardStore((s) => s.elements);
   const selectedIds = useWhiteboardStore((s) => s.selectedIds);
   const editingElementId = useWhiteboardStore((s) => s.editingElementId);
@@ -48,6 +51,16 @@ export function SelectionContextBar() {
   const deleteSelected = useWhiteboardStore((s) => s.deleteSelected);
   const updateElements = useWhiteboardStore((s) => s.updateElements);
   const alignSelectedHandwriting = useWhiteboardStore((s) => s.alignSelectedHandwriting);
+
+  const selectionKey = selectedIds.join(',');
+  useLayoutEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const measured = Math.round(el.getBoundingClientRect().width);
+    if (measured > 0 && Math.abs(measured - barWidth) > 2) {
+      setBarWidth(measured);
+    }
+  }, [selectionKey, editingElementId, barWidth]);
 
   if (selectedIds.length === 0 || editingElementId !== null) return null;
 
@@ -67,7 +80,8 @@ export function SelectionContextBar() {
   if (sx2 < 0 || sx1 > vw || sy2 < 0 || sy1 > vh) return null;
 
   const centerX = (sx1 + sx2) / 2;
-  const clampedX = Math.max(190, Math.min(vw - 190, centerX));
+  const halfW = Math.min(vw - 16, barWidth) / 2 + 8;
+  const clampedX = Math.max(halfW, Math.min(vw - halfW, centerX));
   const barTop = Math.max(64, Math.min(vh - 140, sy1 - 54));
 
   const darkMode = theme === 'dark';
@@ -131,9 +145,10 @@ export function SelectionContextBar() {
 
   return (
     <div
+      ref={barRef}
       style={{ left: clampedX, top: barTop }}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`pointer-events-auto fixed z-30 flex -translate-x-1/2 items-center gap-1 rounded-2xl border px-2 py-1.5 shadow-xl backdrop-blur-xl ${
+      className={`pointer-events-auto fixed z-20 flex max-w-[calc(100vw-16px)] -translate-x-1/2 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-2xl border px-2 py-1.5 shadow-xl backdrop-blur-xl ${
         darkMode
           ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
           : 'border-zinc-200/90 bg-white/95 text-zinc-800'

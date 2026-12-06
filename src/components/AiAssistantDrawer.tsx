@@ -741,7 +741,7 @@ export function AiAssistantDrawer() {
           : { top: 'max(4rem, calc(env(safe-area-inset-top) + 3.25rem))', width: `min(${drawerWidth}px, calc(100vw - 1.5rem))` }),
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`pointer-events-auto fixed inset-e-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.75rem)] z-30 flex flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:inset-e-[calc(max(0.75rem,env(safe-area-inset-right))+3.5rem)] sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.75rem)] ${
+      className={`pointer-events-auto fixed inset-e-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-40 flex flex-col rounded-2xl border shadow-2xl backdrop-blur-xl sm:inset-e-[calc(max(0.75rem,env(safe-area-inset-right))+3.5rem)] sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.75rem)] ${
         minimized ? 'w-auto min-w-[230px]' : ''
       } ${
         darkMode

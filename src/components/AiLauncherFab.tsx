@@ -15,7 +15,9 @@ export function AiLauncherFab() {
       style={{
         right: 'max(0.75rem, env(safe-area-inset-right))',
       }}
-      className="pointer-events-auto fixed bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-30 flex items-center sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.25rem)]"
+      className={`pointer-events-auto fixed bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.25rem)] z-30 items-center sm:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+3.25rem)] ${
+        aiPanelOpen ? 'hidden sm:flex' : 'flex'
+      }`}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <button
@@ -32,15 +34,17 @@ export function AiLauncherFab() {
         }`}
       >
         <Sparkles className="h-5 w-5" />
-        <span
-          className={`pointer-events-none absolute right-full mr-2.5 hidden whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium opacity-0 shadow-md backdrop-blur-md transition-all duration-150 group-hover:opacity-100 sm:block ${
-            darkMode
-              ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
-              : 'border-zinc-200 bg-white/95 text-zinc-800'
-          }`}
-        >
-          {t.ai.title}
-        </span>
+        {!aiPanelOpen && (
+          <span
+            className={`pointer-events-none absolute right-full mr-2.5 hidden whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium opacity-0 shadow-md backdrop-blur-md transition-all duration-150 group-hover:opacity-100 sm:block ${
+              darkMode
+                ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+                : 'border-zinc-200 bg-white/95 text-zinc-800'
+            }`}
+          >
+            {t.ai.title}
+          </span>
+        )}
       </button>
     </div>
   );

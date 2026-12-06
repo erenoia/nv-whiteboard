@@ -170,6 +170,7 @@ function buildLineOrArrowShape(
     strokeColor: style.color,
     strokeWidth: style.strokeWidth,
     ...(style.opacity < 1 ? { opacity: style.opacity } : {}),
+    fromPen: true,
     bounds: [0, 0, 0, 0],
   };
   el.bounds = computeShapeBounds(el);
@@ -417,6 +418,7 @@ export function recognizePenShape(
       strokeWidth: style.strokeWidth,
       ...(style.opacity < 1 ? { opacity: style.opacity } : {}),
       fillEnabled: false,
+      fromPen: true,
       bounds: [0, 0, 0, 0],
     };
     el.bounds = computeShapeBounds(el);
@@ -439,6 +441,7 @@ export function recognizePenShape(
       strokeWidth: style.strokeWidth,
       ...(style.opacity < 1 ? { opacity: style.opacity } : {}),
       fillEnabled: false,
+      fromPen: true,
       bounds: [0, 0, 0, 0],
     };
     el.bounds = computeShapeBounds(el);
@@ -461,6 +464,7 @@ export function recognizePenShape(
       strokeWidth: style.strokeWidth,
       ...(style.opacity < 1 ? { opacity: style.opacity } : {}),
       fillEnabled: false,
+      fromPen: true,
       bounds: [0, 0, 0, 0],
     };
     el.bounds = computeShapeBounds(el);

@@ -7,6 +7,7 @@ import {
   type Bounds,
   type CanvasElement,
   type Point2D,
+  type PointTuple,
   type ThemeMode,
 } from './types';
 
@@ -66,6 +67,23 @@ function polylineToSvgPath(pts: readonly Point2D[]): string {
   return parts.join('');
 }
 
+function centerlineToSvgPath(pts: readonly PointTuple[]): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`;
+  if (pts.length === 2) {
+    return `M${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}L${pts[1][0].toFixed(2)} ${pts[1][1].toFixed(2)}`;
+  }
+  const parts = [`M${pts[0][0].toFixed(2)} ${pts[0][1].toFixed(2)}`];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const midX = ((pts[i][0] + pts[i + 1][0]) / 2).toFixed(2);
+    const midY = ((pts[i][1] + pts[i + 1][1]) / 2).toFixed(2);
+    parts.push(`Q${pts[i][0].toFixed(2)} ${pts[i][1].toFixed(2)} ${midX} ${midY}`);
+  }
+  const last = pts[pts.length - 1];
+  parts.push(`L${last[0].toFixed(2)} ${last[1].toFixed(2)}`);
+  return parts.join('');
+}
+
 /**
  * Generates a crisp vector SVG document string for all board elements.
  */
@@ -121,11 +139,20 @@ export function exportBoardSvgString(
       }
       const hasVariedPressure =
         pts.length >= 2 && pts.some((p) => Math.abs(p[2] - pts[0][2]) > 0.015);
+      if (!hasVariedPressure) {
+        const d = centerlineToSvgPath(pts);
+        if (d) {
+          lines.push(
+            `  <path d="${d}" fill="none" stroke="${escapeXml(color)}" stroke-width="${el.size}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="${el.opacity}" />`
+          );
+        }
+        continue;
+      }
       const outline = getStroke(el.points as number[][], {
         size: el.size,
-        thinning: hasVariedPressure ? 0.55 : 0,
+        thinning: 0.55,
         smoothing: 0.5,
-        streamline: hasVariedPressure ? 0.5 : 0.25,
+        streamline: 0.5,
         simulatePressure: false,
       });
       const d = pointsToSvgPath(outline);

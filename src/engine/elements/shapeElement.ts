@@ -326,6 +326,7 @@ export const shapeElementHandler: ElementHandler<ShapeElement> = {
       ...(element.locked ? { l: 1 } : {}),
       ...(element.startBinding ? { sb: element.startBinding.elementId } : {}),
       ...(element.endBinding ? { eb: element.endBinding.elementId } : {}),
+      ...(element.fromPen ? { fp: 1 } : {}),
     };
   },
 
@@ -359,6 +360,7 @@ export const shapeElementHandler: ElementHandler<ShapeElement> = {
     const locked = Boolean(raw.l);
     const startBinding = typeof raw.sb === 'string' && raw.sb ? { elementId: raw.sb } : undefined;
     const endBinding = typeof raw.eb === 'string' && raw.eb ? { elementId: raw.eb } : undefined;
+    const fromPen = Boolean(raw.fp);
 
     const el: ShapeElement = {
       id: typeof raw.id === 'string' ? raw.id : '',
@@ -378,6 +380,7 @@ export const shapeElementHandler: ElementHandler<ShapeElement> = {
       ...(locked ? { locked: true } : {}),
       ...(startBinding ? { startBinding } : {}),
       ...(endBinding ? { endBinding } : {}),
+      ...(fromPen ? { fromPen: true } : {}),
       bounds: [0, 0, 0, 0],
     };
     el.bounds = computeShapeBounds(el);

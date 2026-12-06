@@ -32,7 +32,7 @@ export class EraserTool implements ToolHandler {
     const dx = to[0] - from[0];
     const dy = to[1] - from[1];
     const dist = Math.hypot(dx, dy);
-    const step = Math.max(2, threshold * 0.5);
+    const step = Math.max(0.25, threshold * 0.5);
     const steps = Math.max(1, Math.ceil(dist / step));
 
     let added = false;
@@ -49,8 +49,12 @@ export class EraserTool implements ToolHandler {
           }
           continue;
         }
-        // Strict ink-only rule: Stroke Eraser affects ONLY 'stroke' and 'highlighter'
-        if (el.type !== 'stroke' && el.type !== 'highlighter') continue;
+        // Erase ink elements plus shapes created by Pen Hold-to-Snap (keeps manual shapes/notes/images safe)
+        const erasable =
+          el.type === 'stroke' ||
+          el.type === 'highlighter' ||
+          (el.type === 'shape' && Boolean(el.fromPen));
+        if (!erasable) continue;
         if (el.locked || this.pendingEraseIds.has(el.id)) continue;
         if (elementRegistry.hitTest(el, sample, threshold)) {
           this.pendingEraseIds.add(el.id);

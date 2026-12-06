@@ -14,7 +14,7 @@ import {
   simplifyPoints2D,
 } from '../math';
 import { elementRegistry } from '../registry';
-import { detectScribbleEraseTargets } from '../scribbleErase';
+import { detectScribbleEraseTargets, looksLikeScribbleGesture } from '../scribbleErase';
 import { recognizePenShape } from '../shapeRecognizer';
 import type {
   CameraState,
@@ -107,6 +107,7 @@ export class InkTool implements ToolHandler {
     const ctx = this.activeCtx;
     if (!ctx || !this.activePenStroke || this.snappedShape) return;
     if (!ctx.getHoldToSnapEnabled() || this.activeRulerEdge !== null || this.isProtractorArcSnapped) return;
+    if (looksLikeScribbleGesture(this.activePenStroke.points, this.activePenStroke.bounds)) return;
 
     const recognized = recognizePenShape(
       this.activePenStroke.points,
@@ -584,7 +585,28 @@ export class InkTool implements ToolHandler {
 
       ctx.setPreviewTransformElements(null);
       ctx.setDraftElement(null);
-      ctx.commitElement(committedShape);
+      if (committedShape.shape === 'line') {
+        const x1 = quantizeCoord(committedShape.x);
+        const y1 = quantizeCoord(committedShape.y);
+        const x2 = quantizeCoord(committedShape.x2 ?? committedShape.x + committedShape.width);
+        const y2 = quantizeCoord(committedShape.y2 ?? committedShape.y + committedShape.height);
+        const linePts: PointTuple[] = [
+          [x1, y1, 0.5],
+          [x2, y2, 0.5],
+        ];
+        const straightStroke: StrokeElement = {
+          id: committedShape.id,
+          type: 'stroke',
+          points: linePts,
+          color: committedShape.strokeColor,
+          size: committedShape.strokeWidth,
+          opacity: committedShape.opacity ?? 1,
+          bounds: computeStrokeBounds(linePts, committedShape.strokeWidth),
+        };
+        ctx.commitElement(straightStroke);
+      } else {
+        ctx.commitElement(committedShape);
+      }
       ctx.requestRender();
       return;
     }

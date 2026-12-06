@@ -13,7 +13,11 @@ import type { ElementHandler, RenderContext } from '../registry';
 import type { Bounds, Point2D, PointTuple, StrokeElement, TransformSpec } from '../types';
 
 /** Bounded LRU cache for pen Path2D outlines, cleared on board switch. */
-const strokePathCache = new BoundedLRUCache<StrokeElement, Path2D>(600);
+interface CachedStrokeGeometry {
+  path: Path2D;
+  mode: 'fill' | 'stroke';
+}
+const strokePathCache = new BoundedLRUCache<StrokeElement, CachedStrokeGeometry>(600);
 registerEngineCacheClear(() => strokePathCache.clear());
 
 function hasVariedStylusPressure(points: readonly PointTuple[]): boolean {
@@ -28,12 +32,11 @@ function hasVariedStylusPressure(points: readonly PointTuple[]): boolean {
 }
 
 function getPenStrokeOptions(element: StrokeElement): StrokeOptions {
-  const varied = hasVariedStylusPressure(element.points);
   return {
     size: element.size,
-    thinning: varied ? 0.55 : 0,
+    thinning: 0.55,
     smoothing: 0.5,
-    streamline: varied ? 0.5 : 0.25,
+    streamline: 0.5,
     easing: (t) => t,
     simulatePressure: false,
     start: { cap: true, taper: 0 },
@@ -57,13 +60,32 @@ function isDotStroke(points: readonly PointTuple[], size: number): boolean {
   return true;
 }
 
-/** Convert perfect-freehand outline polygon into a smooth closed Path2D for pens. */
-export function buildStrokePath(element: StrokeElement): Path2D {
+function buildUniformCenterlinePath(points: readonly PointTuple[]): Path2D {
   const path = new Path2D();
-  if (element.points.length === 0) {
+  if (points.length === 0) return path;
+  path.moveTo(points[0][0], points[0][1]);
+  if (points.length === 2) {
+    path.lineTo(points[1][0], points[1][1]);
     return path;
   }
+  for (let i = 1; i < points.length - 1; i++) {
+    const midX = (points[i][0] + points[i + 1][0]) / 2;
+    const midY = (points[i][1] + points[i + 1][1]) / 2;
+    path.quadraticCurveTo(points[i][0], points[i][1], midX, midY);
+  }
+  const last = points[points.length - 1];
+  path.lineTo(last[0], last[1]);
+  return path;
+}
 
+/** Convert stroke points into either a uniform-width centerline path or a variable-pressure polygon Path2D. */
+export function buildStrokePath(element: StrokeElement): { path: Path2D; mode: 'fill' | 'stroke' } {
+  const path = new Path2D();
+  if (element.points.length === 0) {
+    return { path, mode: 'fill' };
+  }
+
+  const varied = hasVariedStylusPressure(element.points);
   if (isDotStroke(element.points, element.size)) {
     let sx = 0;
     let sy = 0;
@@ -73,23 +95,26 @@ export function buildStrokePath(element: StrokeElement): Path2D {
     }
     const cx = sx / element.points.length;
     const cy = sy / element.points.length;
-    const varied = hasVariedStylusPressure(element.points);
     const pressureFactor = varied ? clamp(element.points[0][2] + 0.3, 0.45, 1.05) : 1;
     const radius = Math.max(0.2, (element.size * pressureFactor) / 2);
     path.arc(cx, cy, radius, 0, Math.PI * 2);
-    return path;
+    return { path, mode: 'fill' };
+  }
+
+  if (!varied) {
+    return { path: buildUniformCenterlinePath(element.points), mode: 'stroke' };
   }
 
   const outline = getStroke(element.points, getPenStrokeOptions(element));
 
   if (outline.length === 0) {
-    return path;
+    return { path, mode: 'fill' };
   }
 
   if (outline.length === 1) {
     const [x, y] = outline[0];
     path.arc(x, y, Math.max(0.2, element.size / 2), 0, Math.PI * 2);
-    return path;
+    return { path, mode: 'fill' };
   }
 
   const len = outline.length;
@@ -105,10 +130,13 @@ export function buildStrokePath(element: StrokeElement): Path2D {
   }
 
   path.closePath();
-  return path;
+  return { path, mode: 'fill' };
 }
 
-function getOrCreateCachedPath(element: StrokeElement, isPreview?: boolean): Path2D {
+function getOrCreateCachedPath(
+  element: StrokeElement,
+  isPreview?: boolean
+): { path: Path2D; mode: 'fill' | 'stroke' } {
   if (isPreview) {
     return buildStrokePath(element);
   }
@@ -130,12 +158,21 @@ export const strokeElementHandler: ElementHandler<StrokeElement> = {
   render(ctx: CanvasRenderingContext2D, element: StrokeElement, context: RenderContext): void {
     if (element.points.length === 0) return;
 
-    const path = getOrCreateCachedPath(element, context.isPreview);
+    const { path, mode } = getOrCreateCachedPath(element, context.isPreview);
     const prevAlpha = ctx.globalAlpha;
+    const resolvedColor = resolveThemeColor(element.color, context.darkMode);
 
     ctx.globalAlpha = clamp(element.opacity, 0.05, 1);
-    ctx.fillStyle = resolveThemeColor(element.color, context.darkMode);
-    ctx.fill(path, 'nonzero');
+    if (mode === 'stroke') {
+      ctx.strokeStyle = resolvedColor;
+      ctx.lineWidth = element.size;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke(path);
+    } else {
+      ctx.fillStyle = resolvedColor;
+      ctx.fill(path, 'nonzero');
+    }
 
     ctx.globalAlpha = prevAlpha;
   },

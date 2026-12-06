@@ -90,6 +90,8 @@ export interface ShapeElement extends BaseElement<'shape'> {
   /** Optional smart connector bindings for 'line' and 'arrow' endpoints */
   startBinding?: { elementId: string };
   endBinding?: { elementId: string };
+  /** True when created by Hold-to-Snap Auto-Shapes from the Pen tool */
+  fromPen?: boolean;
 }
 
 export interface ImageElement extends BaseElement<'image'> {

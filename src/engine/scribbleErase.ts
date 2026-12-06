@@ -7,18 +7,13 @@ const REVERSAL_DOT_THRESHOLD = -0.25;
 const MIN_PATH_TO_DIAG_RATIO = 1.65;
 
 /**
- * Detects whether a finished pen stroke is a back-and-forth scribble gesture
- * overlapping existing ink (`stroke` or `highlighter`) elements.
- * Returns the IDs of overlapped unlocked ink elements, or an empty Set.
+ * Returns true if the pen stroke points look like a back-and-forth scribble gesture.
  */
-export function detectScribbleEraseTargets(
+export function looksLikeScribbleGesture(
   points: readonly PointTuple[],
-  elements: readonly CanvasElement[],
-  strokeBounds: Bounds,
-  hitRadius: number
-): Set<string> {
-  const empty = new Set<string>();
-  if (points.length < 6) return empty;
+  strokeBounds: Bounds
+): boolean {
+  if (points.length < 5) return false;
 
   let totalLen = 0;
   let prevDir: Point2D | null = null;
@@ -48,22 +43,39 @@ export function detectScribbleEraseTargets(
     lastAnchor = [px, py];
   }
 
-  if (reversals < MIN_REVERSALS) return empty;
+  if (reversals < MIN_REVERSALS) return false;
 
   const diag = Math.hypot(strokeBounds[2] - strokeBounds[0], strokeBounds[3] - strokeBounds[1]);
-  if (totalLen / Math.max(20, diag) < MIN_PATH_TO_DIAG_RATIO) {
-    return empty;
-  }
+  return totalLen / Math.max(20, diag) >= MIN_PATH_TO_DIAG_RATIO;
+}
+
+/**
+ * Detects whether a finished pen stroke is a back-and-forth scribble gesture
+ * overlapping existing ink (`stroke`, `highlighter`, or pen-snapped `shape`) elements.
+ * Returns the IDs of overlapped unlocked elements, or an empty Set.
+ */
+export function detectScribbleEraseTargets(
+  points: readonly PointTuple[],
+  elements: readonly CanvasElement[],
+  strokeBounds: Bounds,
+  hitRadius: number
+): Set<string> {
+  const empty = new Set<string>();
+  if (!looksLikeScribbleGesture(points, strokeBounds)) return empty;
 
   const targets = new Set<string>();
   const sampleStep = Math.max(1, Math.floor(points.length / 40));
+  const subStepDist = Math.max(2, hitRadius * 0.6);
 
   for (let i = 0; i < elements.length; i++) {
     const el = elements[i];
     if (el.locked) continue;
-    if (el.type !== 'stroke' && el.type !== 'highlighter') continue;
+    const isInkOrPenShape =
+      el.type === 'stroke' ||
+      el.type === 'highlighter' ||
+      (el.type === 'shape' && Boolean(el.fromPen));
+    if (!isInkOrPenShape) continue;
 
-    // Quick AABB overlap check
     if (
       el.bounds[2] < strokeBounds[0] - hitRadius ||
       el.bounds[0] > strokeBounds[2] + hitRadius ||
@@ -73,22 +85,30 @@ export function detectScribbleEraseTargets(
       continue;
     }
 
-    for (let p = 0; p < points.length; p += sampleStep) {
+    let hit = false;
+    for (let p = 0; p < points.length && !hit; p += sampleStep) {
       const pt: Point2D = [points[p][0], points[p][1]];
       if (elementRegistry.hitTest(el, pt, hitRadius)) {
-        targets.add(el.id);
+        hit = true;
         break;
       }
-      if (p + 1 < points.length) {
-        const mid: Point2D = [
-          (points[p][0] + points[p + 1][0]) / 2,
-          (points[p][1] + points[p + 1][1]) / 2,
-        ];
-        if (elementRegistry.hitTest(el, mid, hitRadius)) {
-          targets.add(el.id);
-          break;
+      const nextIdx = Math.min(points.length - 1, p + sampleStep);
+      if (nextIdx > p) {
+        const dx = points[nextIdx][0] - pt[0];
+        const dy = points[nextIdx][1] - pt[1];
+        const dist = Math.hypot(dx, dy);
+        const segSteps = Math.min(12, Math.max(1, Math.ceil(dist / subStepDist)));
+        for (let s = 1; s < segSteps; s++) {
+          const t = s / segSteps;
+          if (elementRegistry.hitTest(el, [pt[0] + dx * t, pt[1] + dy * t], hitRadius)) {
+            hit = true;
+            break;
+          }
         }
       }
+    }
+    if (hit) {
+      targets.add(el.id);
     }
   }
 

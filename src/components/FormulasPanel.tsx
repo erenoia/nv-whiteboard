@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import Fuse from 'fuse.js';
 import katex from 'katex';
 import { Download, Plus, Search, Sigma, Star, Upload, X } from 'lucide-react';
@@ -6,7 +6,10 @@ import formulasData from '../data/formulas.json';
 import { createElementId } from '../engine';
 import { useTranslation } from '../i18n';
 import { useWhiteboardStore } from '../store/whiteboardStore';
-import { GraphPlotterContent } from './GraphPlotterContent';
+
+const LazyGraphPlotterContent = lazy(() =>
+  import('./GraphPlotterContent').then((m) => ({ default: m.GraphPlotterContent }))
+);
 
 export type FormulaCategory =
   | 'derivatives'
@@ -426,7 +429,9 @@ export function FormulasPanel() {
       {/* Body */}
       {isGraphTab ? (
         <div className="flex-1 overflow-y-auto p-3">
-          <GraphPlotterContent />
+          <Suspense fallback={null}>
+          <LazyGraphPlotterContent />
+        </Suspense>
         </div>
       ) : addModalOpen ? (
         <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">

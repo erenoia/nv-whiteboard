@@ -75,6 +75,7 @@ export const en = {
     emptyPrompt: 'Ask about math, physics, or snip an equation from your board.',
     byokActive: 'Custom API',
     localActive: 'Local Desktop',
+    privacyNotice: 'Board image & text will be sent to the external AI provider.',
     subjects: {
       general: 'General',
       math: 'Math',

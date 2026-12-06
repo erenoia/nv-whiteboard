@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   decryptToken,
   getAppBaseUrl,
+  getValidatedCookieSecret,
   isHttpsUrl,
   parseCookies,
   REFRESH_COOKIE_NAME,
@@ -17,15 +18,21 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
-  const cookieSecret = process.env.COOKIE_SECRET?.trim();
+  const cookieSecret = getValidatedCookieSecret();
 
   if (!clientId || !clientSecret || !cookieSecret) {
     sendJson(res, 401, { error: 'Server auth not configured' });
     return;
   }
 
-  const baseUrl = getAppBaseUrl(req);
-  const secure = isHttpsUrl(baseUrl);
+  let secure: boolean;
+  try {
+    secure = isHttpsUrl(getAppBaseUrl(req));
+  } catch {
+    sendJson(res, 500, { error: 'APP_URL environment variable is required in production' });
+    return;
+  }
+
   const clearRefreshCookie = serializeCookie(REFRESH_COOKIE_NAME, '', {
     httpOnly: true,
     secure,
@@ -47,30 +54,36 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
-  });
+  let tokenData: { access_token?: string; expires_in?: number };
+  try {
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: 'refresh_token',
+      }),
+    });
 
-  if (!tokenRes.ok) {
-    if (tokenRes.status === 400 || tokenRes.status === 401) {
-      sendJson(res, 401, { error: 'Refresh token revoked or expired' }, [clearRefreshCookie]);
+    if (!tokenRes.ok) {
+      if (tokenRes.status === 400 || tokenRes.status === 401) {
+        sendJson(res, 401, { error: 'Refresh token revoked or expired' }, [clearRefreshCookie]);
+        return;
+      }
+      sendJson(res, 502, { error: 'Failed to refresh Google access token' });
       return;
     }
-    sendJson(res, 502, { error: 'Failed to refresh Google access token' });
+
+    tokenData = (await tokenRes.json()) as {
+      access_token?: string;
+      expires_in?: number;
+    };
+  } catch {
+    sendJson(res, 502, { error: 'Failed to reach Google OAuth token endpoint' });
     return;
   }
-
-  const tokenData = (await tokenRes.json()) as {
-    access_token?: string;
-    expires_in?: number;
-  };
 
   if (!tokenData.access_token) {
     sendJson(res, 401, { error: 'No access token returned' }, [clearRefreshCookie]);

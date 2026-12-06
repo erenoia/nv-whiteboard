@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   getAppBaseUrl,
   isHttpsUrl,
+  PKCE_COOKIE_NAME,
   redirect,
   sendJson,
   serializeCookie,
@@ -22,10 +23,21 @@ export default function handler(req: IncomingMessage, res: ServerResponse): void
     return;
   }
 
-  const baseUrl = getAppBaseUrl(req);
+  let baseUrl: string;
+  try {
+    baseUrl = getAppBaseUrl(req);
+  } catch (err) {
+    sendJson(res, 500, {
+      error: err instanceof Error ? err.message : 'APP_URL is not configured on the server',
+    });
+    return;
+  }
+
   const secure = isHttpsUrl(baseUrl);
   const redirectUri = `${baseUrl}/api/auth/callback`;
   const state = crypto.randomBytes(24).toString('base64url');
+  const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
 
   const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   authUrl.searchParams.set('client_id', clientId);
@@ -36,14 +48,19 @@ export default function handler(req: IncomingMessage, res: ServerResponse): void
   authUrl.searchParams.set('prompt', 'consent');
   authUrl.searchParams.set('include_granted_scopes', 'true');
   authUrl.searchParams.set('state', state);
+  authUrl.searchParams.set('code_challenge', codeChallenge);
+  authUrl.searchParams.set('code_challenge_method', 'S256');
 
-  const stateCookie = serializeCookie(STATE_COOKIE_NAME, state, {
+  const cookieOptions = {
     httpOnly: true,
     secure,
-    sameSite: 'Lax',
+    sameSite: 'Lax' as const,
     path: '/',
     maxAge: 600,
-  });
+  };
 
-  redirect(res, authUrl.toString(), [stateCookie]);
+  const stateCookie = serializeCookie(STATE_COOKIE_NAME, state, cookieOptions);
+  const pkceCookie = serializeCookie(PKCE_COOKIE_NAME, codeVerifier, cookieOptions);
+
+  redirect(res, authUrl.toString(), [stateCookie, pkceCookie]);
 }

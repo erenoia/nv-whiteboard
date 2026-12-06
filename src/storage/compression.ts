@@ -7,6 +7,10 @@ import {
   type ThemeMode,
 } from '../engine';
 
+export const MAX_COMPRESSED_BYTES = 15 * 1024 * 1024;
+export const MAX_DECOMPRESSED_BYTES = 25 * 1024 * 1024;
+export const MAX_IMPORT_ELEMENTS = 25_000;
+
 export interface NvnBoardArchive {
   v: 1;
   id?: string;
@@ -88,14 +92,49 @@ export async function decompressBoardFromGzip(
   input: ArrayBuffer | Uint8Array
 ): Promise<DecodedBoardArchive> {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (bytes.byteLength > MAX_COMPRESSED_BYTES) {
+    throw new Error(`Compressed board archive exceeds limit (${MAX_COMPRESSED_BYTES} bytes)`);
+  }
+
   const decompressedStream = new Blob([new Uint8Array(bytes)])
     .stream()
     .pipeThrough(new DecompressionStream('gzip'));
-  const text = await new Response(decompressedStream).text();
+
+  const reader = decompressedStream.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_DECOMPRESSED_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error(`Decompressed board archive exceeds limit (${MAX_DECOMPRESSED_BYTES} bytes)`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  const text = new TextDecoder('utf-8').decode(merged);
   const parsed = JSON.parse(text) as Partial<NvnBoardArchive>;
 
   if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.elements)) {
     throw new Error('Invalid .vn.gz board archive');
+  }
+  if (parsed.elements.length > MAX_IMPORT_ELEMENTS) {
+    throw new Error(`Board archive exceeds maximum element count (${MAX_IMPORT_ELEMENTS})`);
   }
 
   const background: CanvasBackground =

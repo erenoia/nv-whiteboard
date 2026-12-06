@@ -64,7 +64,10 @@ async function uploadLocalRecord(
   return synced;
 }
 
-function hasRemoteChangedSinceLastSync(local: BoardRecord, remote: DriveFileMeta): boolean {
+export function hasRemoteChangedSinceLastSync(
+  local: Pick<BoardRecord, 'remoteHeadRevisionId' | 'remoteModifiedTime'>,
+  remote: Pick<DriveFileMeta, 'headRevisionId' | 'modifiedTimeMs'>
+): boolean {
   if (
     local.remoteHeadRevisionId &&
     remote.headRevisionId &&
@@ -79,6 +82,47 @@ function hasRemoteChangedSinceLastSync(local: BoardRecord, remote: DriveFileMeta
     return true;
   }
   return false;
+}
+
+export type SyncDecision =
+  | 'delete-remote'
+  | 'purge-local'
+  | 'upload-local'
+  | 'pull-remote'
+  | 'mark-synced'
+  | 'noop';
+
+export function resolveSyncDecision(
+  local: Pick<
+    BoardRecord,
+    'deletedAt' | 'driveFileId' | 'updatedAt' | 'syncStatus' | 'remoteHeadRevisionId' | 'remoteModifiedTime'
+  >,
+  matchedRemote?: Pick<DriveFileMeta, 'id' | 'updatedAt' | 'modifiedTimeMs' | 'headRevisionId'>
+): SyncDecision {
+  if (local.deletedAt) {
+    return local.driveFileId || matchedRemote ? 'delete-remote' : 'purge-local';
+  }
+  if (!matchedRemote) {
+    return local.syncStatus === 'synced' && local.driveFileId ? 'purge-local' : 'upload-local';
+  }
+  const remoteUpdated = matchedRemote.updatedAt ?? matchedRemote.modifiedTimeMs;
+  if (
+    local.updatedAt > remoteUpdated + TIMESTAMP_TOLERANCE_MS ||
+    local.syncStatus === 'pending'
+  ) {
+    return 'upload-local';
+  }
+  if (remoteUpdated > local.updatedAt + TIMESTAMP_TOLERANCE_MS) {
+    return 'pull-remote';
+  }
+  if (
+    local.syncStatus !== 'synced' ||
+    local.driveFileId !== matchedRemote.id ||
+    local.remoteHeadRevisionId !== matchedRemote.headRevisionId
+  ) {
+    return 'mark-synced';
+  }
+  return 'noop';
 }
 
 async function pullRemoteIntoLocal(

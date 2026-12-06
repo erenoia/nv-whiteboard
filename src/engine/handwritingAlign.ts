@@ -364,7 +364,7 @@ export function alignHandwritingStrokes(
       const overlapX = Math.min(g.maxX, line.maxX) + 6 - Math.max(g.minX, line.minX);
       const minH = Math.min(g.height, coreSpanH);
 
-      let matches = false;
+      let matches: boolean;
       if (overlapX > 0) {
         // Vertically stacked strokes need clear core Y-band or baseline overlap to share one line
         matches =

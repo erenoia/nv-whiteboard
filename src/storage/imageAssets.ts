@@ -115,7 +115,7 @@ export function requestImageBitmap(assetId: string, onLoaded: () => void): void 
 
   const task = (async () => {
     try {
-      let record = await getAssetRecord(assetId);
+      const record = await getAssetRecord(assetId);
       if (!record && remoteAssetFetcher) {
         const remoteBlob = await remoteAssetFetcher(assetId);
         if (remoteBlob) {

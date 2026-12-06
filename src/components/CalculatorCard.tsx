@@ -93,7 +93,7 @@ export function CalculatorCard({ viewportWidth, viewportHeight }: CalculatorCard
   const appendToken = (token: string) => {
     let nextSup = supMode;
     setExpr((prev) => {
-      let next = prev;
+      let next: string;
       if (nextSup) {
         if (token.length === 1) {
           const mapped = mapCharInSuperscriptMode(token, prev);

@@ -76,7 +76,7 @@ function polygonArea(verts: readonly Point2D[]): number {
 }
 
 function mergeClosedPolygonVertices(verts: Point2D[], minEdgeLen: number): Point2D[] {
-  let current = [...verts];
+  const current = [...verts];
   let changed = true;
 
   while (changed && current.length > 3) {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   boundsIntersect,
   buildHighlighterPassPaths,
@@ -36,13 +36,24 @@ import {
   MIN_ZOOM,
   useWhiteboardStore,
 } from '../store/whiteboardStore';
-import { AiAssistantDrawer } from './AiAssistantDrawer';
-import { CalculatorCard } from './CalculatorCard';
-import { FormulasPanel } from './FormulasPanel';
-import { PDF_PAGE_DRAG_MIME, PdfSidebar } from './PdfSidebar';
 import { PomodoroPill } from './PomodoroPill';
 import { ProtractorOverlay } from './ProtractorOverlay';
 import { RulerOverlay } from './RulerOverlay';
+
+const PDF_PAGE_DRAG_MIME = 'application/x-nvn-pdf-page';
+
+const LazyAiAssistantDrawer = lazy(() =>
+  import('./AiAssistantDrawer').then((m) => ({ default: m.AiAssistantDrawer }))
+);
+const LazyCalculatorCard = lazy(() =>
+  import('./CalculatorCard').then((m) => ({ default: m.CalculatorCard }))
+);
+const LazyFormulasPanel = lazy(() =>
+  import('./FormulasPanel').then((m) => ({ default: m.FormulasPanel }))
+);
+const LazyPdfSidebar = lazy(() =>
+  import('./PdfSidebar').then((m) => ({ default: m.PdfSidebar }))
+);
 
 const PALM_REJECTION_COOLDOWN_MS = 500;
 
@@ -130,6 +141,10 @@ export function CanvasStage() {
   const lastPenActiveAtRef = useRef(0);
 
   const activeTool = useWhiteboardStore((s) => s.activeTool);
+  const calculatorOpen = useWhiteboardStore((s) => s.calculatorOpen);
+  const pdfPanelOpen = useWhiteboardStore((s) => s.pdfPanelOpen);
+  const formulasPanelOpen = useWhiteboardStore((s) => s.formulasPanelOpen);
+  const aiPanelOpen = useWhiteboardStore((s) => s.aiPanelOpen);
   const [spacePressed, setSpacePressed] = useState(false);
   const [isPanDragging, setIsPanDragging] = useState(false);
   const [viewportSize, setViewportSize] = useState({ width: 1024, height: 768 });
@@ -1301,11 +1316,27 @@ export function CanvasStage() {
       />
       <RulerOverlay viewportWidth={viewportSize.width} viewportHeight={viewportSize.height} />
       <ProtractorOverlay viewportWidth={viewportSize.width} viewportHeight={viewportSize.height} />
-      <CalculatorCard viewportWidth={viewportSize.width} viewportHeight={viewportSize.height} />
-      <PdfSidebar />
-      <FormulasPanel />
+      {calculatorOpen && (
+        <Suspense fallback={null}>
+          <LazyCalculatorCard viewportWidth={viewportSize.width} viewportHeight={viewportSize.height} />
+        </Suspense>
+      )}
+      {pdfPanelOpen && (
+        <Suspense fallback={null}>
+          <LazyPdfSidebar />
+        </Suspense>
+      )}
+      {formulasPanelOpen && (
+        <Suspense fallback={null}>
+          <LazyFormulasPanel />
+        </Suspense>
+      )}
       <PomodoroPill />
-      <AiAssistantDrawer />
+      {aiPanelOpen && (
+        <Suspense fallback={null}>
+          <LazyAiAssistantDrawer />
+        </Suspense>
+      )}
     </div>
   );
 }

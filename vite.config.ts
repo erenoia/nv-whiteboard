@@ -37,8 +37,22 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff2}'],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globIgnores: ['**/pdf.worker*', '**/html2canvas*', '**/purify*', '**/AiAssistantDrawer*', '**/RichMathMessage*', '**/FormulasPanel*', '**/PdfSidebar*'],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/.*\.(?:js|mjs|css|woff2)$/,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'nv-lazy-assets-v1',
+              expiration: {
+                maxEntries: 60,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+            },
+          },
+        ],
         navigateFallbackDenylist: [
           /^\/api\//,
           /^\/assets\//,

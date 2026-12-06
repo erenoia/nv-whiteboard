@@ -1,24 +1,31 @@
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { sendJson } from '../auth/_shared.js';
 
 const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
-const FALLBACK_ROUTER_MODEL = 'openrouter/free';
 const DEFAULT_TEXT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
 const DEFAULT_MATH_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
 const DEFAULT_PHYSICS_MODEL = 'nvidia/nemotron-3.5-lightning:free';
 const DEFAULT_SCIENCE_MODEL = 'nvidia/nemotron-3.5-lightning:free';
 const DEFAULT_VISION_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
-const SECONDARY_TEXT_FALLBACK = 'baidu/ernie-5.5-flash-preview:free';
+const DEFAULT_SECONDARY_FALLBACK = 'baidu/ernie-5.5-flash-preview:free';
+const DEFAULT_ROUTER_FALLBACK = 'openrouter/free';
+const DEFAULT_VISION_FALLBACKS = [
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+];
 
 const MAX_BODY_BYTES = 2_500_000;
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQUESTS = 12;
-const TTFT_TIMEOUT_MS = 6_500;
+const TTFT_TIMEOUT_MS = 8_500;
+const TOTAL_BUDGET_MS = 26_000;
 const MAX_TOKENS = 1000;
 
 export type AiSubject = 'general' | 'math' | 'physics' | 'science';
 
-// Lightweight per-IP sliding-window guard for shared server key requests
+// Fallback in-memory sliding-window guard when Upstash Redis is not configured
 const ipRequests = new Map<string, number[]>();
 
 const STRICT_LATEX_RULE =
@@ -60,6 +67,14 @@ function normalizeSubject(raw: unknown): AiSubject {
   return 'general';
 }
 
+function parseCsvEnv(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 function uniqueModels(models: Array<string | undefined>): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -72,48 +87,90 @@ function uniqueModels(models: Array<string | undefined>): string[] {
   return out;
 }
 
+function getEnvModels() {
+  const textModel = process.env.AI_MODEL?.trim() || DEFAULT_TEXT_MODEL;
+  const mathModel = process.env.AI_MODEL_MATH?.trim() || DEFAULT_MATH_MODEL;
+  const physicsModel = process.env.AI_MODEL_PHYSICS?.trim() || DEFAULT_PHYSICS_MODEL;
+  const scienceModel = process.env.AI_MODEL_SCIENCE?.trim() || DEFAULT_SCIENCE_MODEL;
+  const visionModel = process.env.AI_MODEL_VISION?.trim() || DEFAULT_VISION_MODEL;
+  const secondaryFallback =
+    process.env.AI_MODEL_FALLBACK_TEXT?.trim() || DEFAULT_SECONDARY_FALLBACK;
+  const routerFallback =
+    process.env.AI_MODEL_FALLBACK_ROUTER?.trim() || DEFAULT_ROUTER_FALLBACK;
+  const visionFallbacksEnv = parseCsvEnv(process.env.AI_VISION_FALLBACKS);
+  const visionFallbacks =
+    visionFallbacksEnv.length > 0 ? visionFallbacksEnv : DEFAULT_VISION_FALLBACKS;
+  const extraAllowed = parseCsvEnv(process.env.AI_ALLOWED_MODELS);
+
+  return {
+    textModel,
+    mathModel,
+    physicsModel,
+    scienceModel,
+    visionModel,
+    secondaryFallback,
+    routerFallback,
+    visionFallbacks,
+    extraAllowed,
+  };
+}
+
+function getAllowedServerModels(): Set<string> {
+  const cfg = getEnvModels();
+  return new Set(
+    uniqueModels([
+      cfg.textModel,
+      cfg.mathModel,
+      cfg.physicsModel,
+      cfg.scienceModel,
+      cfg.visionModel,
+      cfg.secondaryFallback,
+      cfg.routerFallback,
+      ...cfg.visionFallbacks,
+      ...cfg.extraAllowed,
+    ])
+  );
+}
+
 function resolveCandidateModels(
   subject: AiSubject,
   hasImage: boolean,
   userModel: string
 ): string[] {
   if (userModel) return [userModel];
+  const cfg = getEnvModels();
+
   if (hasImage) {
-    return uniqueModels([
-      process.env.AI_MODEL_VISION || DEFAULT_VISION_MODEL,
-      'google/gemma-4-26b-a4b-it:free',
-      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-      FALLBACK_ROUTER_MODEL,
-    ]);
+    return uniqueModels([cfg.visionModel, ...cfg.visionFallbacks, cfg.routerFallback]);
   }
   switch (subject) {
     case 'math':
       return uniqueModels([
-        process.env.AI_MODEL_MATH || DEFAULT_MATH_MODEL,
-        DEFAULT_PHYSICS_MODEL,
-        SECONDARY_TEXT_FALLBACK,
-        FALLBACK_ROUTER_MODEL,
+        cfg.mathModel,
+        cfg.physicsModel,
+        cfg.secondaryFallback,
+        cfg.routerFallback,
       ]);
     case 'physics':
       return uniqueModels([
-        process.env.AI_MODEL_PHYSICS || DEFAULT_PHYSICS_MODEL,
-        DEFAULT_TEXT_MODEL,
-        SECONDARY_TEXT_FALLBACK,
-        FALLBACK_ROUTER_MODEL,
+        cfg.physicsModel,
+        cfg.textModel,
+        cfg.secondaryFallback,
+        cfg.routerFallback,
       ]);
     case 'science':
       return uniqueModels([
-        process.env.AI_MODEL_SCIENCE || DEFAULT_SCIENCE_MODEL,
-        DEFAULT_TEXT_MODEL,
-        SECONDARY_TEXT_FALLBACK,
-        FALLBACK_ROUTER_MODEL,
+        cfg.scienceModel,
+        cfg.textModel,
+        cfg.secondaryFallback,
+        cfg.routerFallback,
       ]);
     default:
       return uniqueModels([
-        process.env.AI_MODEL || DEFAULT_TEXT_MODEL,
-        DEFAULT_PHYSICS_MODEL,
-        SECONDARY_TEXT_FALLBACK,
-        FALLBACK_ROUTER_MODEL,
+        cfg.textModel,
+        cfg.physicsModel,
+        cfg.secondaryFallback,
+        cfg.routerFallback,
       ]);
   }
 }
@@ -128,7 +185,7 @@ function getClientIp(req: IncomingMessage): string {
   return req.socket?.remoteAddress || 'unknown';
 }
 
-function isRateLimited(ip: string): boolean {
+function isMemoryRateLimited(ip: string): boolean {
   const now = Date.now();
   const timestamps = ipRequests.get(ip) ?? [];
   const recent = timestamps.filter((t) => now - t < RATE_WINDOW_MS);
@@ -148,19 +205,102 @@ function isRateLimited(ip: string): boolean {
   return false;
 }
 
-function isPrivateOrBlockedIpv4(host: string): boolean {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  if (a === 10 || a === 127 || a === 0) return true;
+async function isRateLimited(ip: string): Promise<boolean> {
+  const upstashUrl = process.env.UPSTASH_REDIS_REST_URL?.trim().replace(/\/+$/, '');
+  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+
+  if (upstashUrl && upstashToken) {
+    const bucket = Math.floor(Date.now() / RATE_WINDOW_MS);
+    const key = `nv:rl:ai:${ip}:${bucket}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2_000);
+    try {
+      const res = await fetch(`${upstashUrl}/pipeline`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          Authorization: `Bearer ${upstashToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([
+          ['INCR', key],
+          ['PEXPIRE', key, RATE_WINDOW_MS + 5_000, 'NX'],
+        ]),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as Array<{ result?: unknown }>;
+        const count = Number(data?.[0]?.result ?? 0);
+        if (Number.isFinite(count) && count > 0) {
+          return count > RATE_MAX_REQUESTS;
+        }
+      }
+    } catch {
+      // Fall back to per-instance guard if Upstash is temporarily unreachable
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return isMemoryRateLimited(ip);
+}
+
+function isBlockedIpv4(ip: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (!m) return true;
+  const parts = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+  if (parts.some((n) => n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true; // Multicast & reserved
   return false;
 }
 
-function validateCustomBaseUrl(rawUrl: string): string | null {
+function extractMappedIpv4FromIpv6(ip: string): string | null {
+  const lower = ip.toLowerCase();
+  const dottedMatch = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(lower);
+  if (dottedMatch) return dottedMatch[1];
+
+  const hexMatch = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
+  if (hexMatch) {
+    const hi = parseInt(hexMatch[1], 16);
+    const lo = parseInt(hexMatch[2], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+
+  return null;
+}
+
+function isBlockedIpAddress(rawIp: string): boolean {
+  const ip = rawIp.toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  const ipVersion = net.isIP(ip);
+  if (ipVersion === 4) {
+    return isBlockedIpv4(ip);
+  }
+  if (ipVersion === 6) {
+    const mappedV4 = extractMappedIpv4FromIpv6(ip);
+    if (mappedV4) return isBlockedIpv4(mappedV4);
+
+    if (ip === '::' || ip === '::1') return true;
+    const firstHextetHex = ip.split(':')[0] || '0';
+    const firstHextet = parseInt(firstHextetHex, 16);
+    if (Number.isNaN(firstHextet)) return true;
+
+    // Unique local IPv6 (fc00::/7 -> 0xfc00..0xfdff)
+    if ((firstHextet & 0xfe00) === 0xfc00) return true;
+    // Link-local IPv6 (fe80::/10 -> 0xfe80..0xfebf)
+    if ((firstHextet & 0xffc0) === 0xfe80) return true;
+    // Multicast IPv6 (ff00::/8)
+    if ((firstHextet & 0xff00) === 0xff00) return true;
+    return false;
+  }
+  return true;
+}
+
+async function validateCustomBaseUrl(rawUrl: string): Promise<string | null> {
   try {
     const parsed = new URL(rawUrl.trim());
     if (parsed.protocol !== 'https:') return null;
@@ -172,15 +312,21 @@ function validateCustomBaseUrl(rawUrl: string): string | null {
       host === 'localhost' ||
       host.endsWith('.localhost') ||
       host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      host === '::1' ||
-      host === '::' ||
-      host.startsWith('fe80:') ||
-      host.startsWith('fc') ||
-      host.startsWith('fd') ||
-      isPrivateOrBlockedIpv4(host)
+      host.endsWith('.internal')
     ) {
       return null;
+    }
+
+    if (net.isIP(host)) {
+      if (isBlockedIpAddress(host)) return null;
+    } else {
+      const records = await dns.lookup(host, { all: true });
+      if (!records || records.length === 0) return null;
+      for (const rec of records) {
+        if (isBlockedIpAddress(rec.address)) {
+          return null;
+        }
+      }
     }
 
     return parsed.toString().replace(/\/+$/, '');
@@ -261,15 +407,31 @@ async function attemptUpstreamRequest(params: {
   model: string;
   messages: ChatMessagePayload[];
   wantStream: boolean;
+  deadlineMs: number;
 }): Promise<AttemptResult> {
-  const { res, baseUrl, apiKey, model, messages, wantStream } = params;
+  const { res, baseUrl, apiKey, model, messages, wantStream, deadlineMs } = params;
+  const remainingTotalMs = deadlineMs - Date.now();
+  if (remainingTotalMs < 1_500) {
+    return {
+      ok: false,
+      status: 504,
+      error: 'AI request time budget exhausted',
+      shouldFallback: false,
+    };
+  }
+
   const controller = new AbortController();
   let ttftCleared = false;
   let committed = false;
 
+  const ttftMs = Math.min(TTFT_TIMEOUT_MS, remainingTotalMs);
   const ttftTimer = setTimeout(() => {
     controller.abort(new Error('TTFT_TIMEOUT'));
-  }, TTFT_TIMEOUT_MS);
+  }, ttftMs);
+
+  const overallTimer = setTimeout(() => {
+    controller.abort(new Error('BUDGET_TIMEOUT'));
+  }, remainingTotalMs);
 
   const clearTtftTimer = () => {
     if (!ttftCleared) {
@@ -278,9 +440,14 @@ async function attemptUpstreamRequest(params: {
     }
   };
 
+  const clearAllTimers = () => {
+    clearTtftTimer();
+    clearTimeout(overallTimer);
+  };
+
   const onClientClose = () => {
     if (res.writableEnded) return;
-    clearTtftTimer();
+    clearAllTimers();
     controller.abort();
   };
   res.on('close', onClientClose);
@@ -290,6 +457,7 @@ async function attemptUpstreamRequest(params: {
     const upstreamRes = await fetch(endpoint, {
       method: 'POST',
       signal: controller.signal,
+      redirect: 'manual',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
@@ -305,8 +473,18 @@ async function attemptUpstreamRequest(params: {
       }),
     });
 
+    if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
+      clearAllTimers();
+      return {
+        ok: false,
+        status: 400,
+        error: 'Redirects from AI upstream endpoints are not permitted',
+        shouldFallback: false,
+      };
+    }
+
     if (!upstreamRes.ok) {
-      clearTtftTimer();
+      clearAllTimers();
       const errJson = (await upstreamRes.json().catch(() => ({}))) as {
         error?: { message?: string };
       };
@@ -329,6 +507,8 @@ async function attemptUpstreamRequest(params: {
       let buffer = '';
       let activeModel = model;
       let streamError: string | null = null;
+      let sawDoneMarker = false;
+      let sawFinishReason = false;
 
       const commitHeaders = () => {
         if (committed) return;
@@ -357,12 +537,17 @@ async function attemptUpstreamRequest(params: {
             if (!line || line.startsWith(':')) continue;
             if (!line.startsWith('data:')) continue;
             const payloadStr = line.slice(5).trim();
-            if (!payloadStr || payloadStr === '[DONE]') continue;
+            if (!payloadStr) continue;
+            if (payloadStr === '[DONE]') {
+              sawDoneMarker = true;
+              continue;
+            }
 
             let parsed: {
               model?: string;
               error?: { message?: string };
               choices?: Array<{
+                finish_reason?: string | null;
                 delta?: { content?: unknown };
                 message?: { content?: unknown };
               }>;
@@ -382,6 +567,9 @@ async function attemptUpstreamRequest(params: {
             }
 
             const choice = parsed.choices?.[0];
+            if (choice?.finish_reason) {
+              sawFinishReason = true;
+            }
             const deltaText =
               extractContentText(choice?.delta?.content) ||
               extractContentText(choice?.message?.content);
@@ -398,13 +586,18 @@ async function attemptUpstreamRequest(params: {
         reader.releaseLock();
       }
 
-      if (streamError && !committed) {
-        clearTtftTimer();
+      clearAllTimers();
+
+      if (streamError) {
+        if (committed) {
+          writeSseEvent(res, { error: streamError });
+          res.end();
+          return { ok: true, committed: true };
+        }
         return { ok: false, status: 502, error: streamError, shouldFallback: true };
       }
 
       if (!committed) {
-        clearTtftTimer();
         return {
           ok: false,
           status: 502,
@@ -413,13 +606,19 @@ async function attemptUpstreamRequest(params: {
         };
       }
 
+      if (!sawDoneMarker && !sawFinishReason) {
+        writeSseEvent(res, { error: 'Stream terminated unexpectedly before completion' });
+        res.end();
+        return { ok: true, committed: true };
+      }
+
       writeSseEvent(res, { done: true, model: activeModel });
       res.end();
       return { ok: true, committed: true };
     }
 
     // Fallback when upstream returns regular JSON (non-streamed or stream: false)
-    clearTtftTimer();
+    clearAllTimers();
     const data = (await upstreamRes.json().catch(() => ({}))) as {
       choices?: Array<{ message?: { content?: unknown } }>;
       error?: { message?: string };
@@ -454,7 +653,7 @@ async function attemptUpstreamRequest(params: {
     sendJson(res, 200, { reply: replyText, model: resolvedModel });
     return { ok: true, committed: true };
   } catch (err) {
-    clearTtftTimer();
+    clearAllTimers();
     if (committed) {
       writeSseEvent(res, { error: 'Stream interrupted' });
       res.end();
@@ -464,7 +663,7 @@ async function attemptUpstreamRequest(params: {
     return {
       ok: false,
       status: 504,
-      error: isAbort ? 'AI model timed out waiting for first token' : 'Failed to reach AI provider',
+      error: isAbort ? 'AI model timed out waiting for response' : 'Failed to reach AI provider',
       shouldFallback: true,
     };
   } finally {
@@ -482,18 +681,26 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const userModel = readHeader(req, 'x-ai-model');
   const userApiKey = readHeader(req, 'x-ai-api-key');
 
+  if (userModel && !userApiKey && !getAllowedServerModels().has(userModel)) {
+    sendJson(res, 400, {
+      error: 'Custom AI model requires your own API key (BYOK).',
+      code: 'CUSTOM_MODEL_REQUIRES_KEY',
+    });
+    return;
+  }
+
   let baseUrl = (process.env.AI_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '');
   if (userBaseUrlRaw) {
-    const validated = validateCustomBaseUrl(userBaseUrlRaw);
-    if (!validated) {
-      sendJson(res, 400, {
-        error: 'Invalid custom AI Base URL. Must be a public https:// URL.',
-      });
-      return;
-    }
     if (!userApiKey) {
       sendJson(res, 400, {
         error: 'Custom AI Base URL requires your own API key.',
+      });
+      return;
+    }
+    const validated = await validateCustomBaseUrl(userBaseUrlRaw);
+    if (!validated) {
+      sendJson(res, 400, {
+        error: 'Invalid custom AI Base URL. Must be a public https:// URL.',
       });
       return;
     }
@@ -512,10 +719,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  // Only rate-limit shared server quota (BYOK users use their own quota)
+  // Only rate-limit shared server quota (BYOK users call upstream directly or use their own key)
   if (!userApiKey) {
     const ip = getClientIp(req);
-    if (isRateLimited(ip)) {
+    if (await isRateLimited(ip)) {
       sendJson(res, 429, {
         error:
           'Rate limit exceeded. Wait a minute, add a BYOK API key, or switch to Local Ollama in Settings.',
@@ -609,6 +816,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   const candidates = resolveCandidateModels(subject, hasImage, userModel);
   const allowMultiCandidate = !userBaseUrlRaw && !userModel;
+  const requestDeadline = Date.now() + TOTAL_BUDGET_MS;
   let lastResult: { ok: false; status: number; error: string; shouldFallback: boolean } = {
     ok: false,
     status: 502,
@@ -617,6 +825,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   };
 
   for (let i = 0; i < candidates.length; i += 1) {
+    if (Date.now() + 1_500 >= requestDeadline) break;
     const model = candidates[i];
     const result = await attemptUpstreamRequest({
       res,
@@ -625,6 +834,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       model,
       messages,
       wantStream,
+      deadlineMs: requestDeadline,
     });
     if (result.ok) return;
     lastResult = result;

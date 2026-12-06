@@ -3,11 +3,29 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const REFRESH_COOKIE_NAME = 'nvn_drive_rt';
 export const STATE_COOKIE_NAME = 'nvn_oauth_state';
+export const PKCE_COOKIE_NAME = 'nvn_oauth_pkce';
 export const ONE_YEAR_SECONDS = 31536000;
+export const MIN_COOKIE_SECRET_LENGTH = 32;
+
+const KDF_SALT = 'nv-whiteboard:oauth-cookie:v1';
+const derivedKeyCache = new Map<string, Buffer>();
+
+export function getValidatedCookieSecret(): string | null {
+  const secret = process.env.COOKIE_SECRET?.trim();
+  if (!secret || secret.length < MIN_COOKIE_SECRET_LENGTH) {
+    return null;
+  }
+  return secret;
+}
 
 export function getAppBaseUrl(req: IncomingMessage): string {
   const configured = process.env.APP_URL?.trim().replace(/\/+$/, '');
   if (configured) return configured;
+
+  const isProd = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  if (isProd) {
+    throw new Error('APP_URL environment variable is required in production');
+  }
 
   const rawHost =
     (Array.isArray(req.headers['x-forwarded-host'])
@@ -74,7 +92,11 @@ export function serializeCookie(
 }
 
 function deriveKey(secret: string): Buffer {
-  return crypto.createHash('sha256').update(secret, 'utf8').digest();
+  const cached = derivedKeyCache.get(secret);
+  if (cached) return cached;
+  const derived = crypto.scryptSync(secret, KDF_SALT, 32);
+  derivedKeyCache.set(secret, derived);
+  return derived;
 }
 
 export function encryptToken(plaintext: string, secret: string): string {

@@ -1,8 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import rehypeKatex from 'rehype-katex';
-import remarkGfm from 'remark-gfm';
-import remarkMath from 'remark-math';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -14,6 +10,7 @@ import {
   Loader2,
   PlusCircle,
   Send,
+  ShieldAlert,
   Sparkles,
   SquarePen,
   Trash2,
@@ -35,61 +32,9 @@ import {
 } from '../storage/aiHistoryDb';
 import { useWhiteboardStore, type AiSubject } from '../store/whiteboardStore';
 import { captureAutoBoardSnapshotBase64, extractBoardContext } from '../utils/boardContext';
-import { normalizeLatexDelimiters, processSuperscriptInputChange } from '../utils/mathFormat';
+import { processSuperscriptInputChange } from '../utils/mathFormat';
 
-interface HastNode {
-  type: string;
-  tagName?: string;
-  value?: string;
-  properties?: Record<string, unknown>;
-  children?: HastNode[];
-}
-
-function getHastText(node: HastNode): string {
-  if (typeof node.value === 'string') return node.value;
-  if (!Array.isArray(node.children)) return '';
-  return node.children.map(getHastText).join('');
-}
-
-function rehypeWrapDisplayMath() {
-  return (tree: HastNode) => {
-    const walk = (parent: HastNode) => {
-      if (!Array.isArray(parent.children)) return;
-      for (let i = 0; i < parent.children.length; i++) {
-        const child = parent.children[i];
-        if (!child || child.type !== 'element') {
-          if (child) walk(child);
-          continue;
-        }
-        const classes = Array.isArray(child.properties?.className)
-          ? (child.properties.className as unknown[])
-          : [];
-        const isMathDisplay = classes.includes('math-display');
-        const isMathCodeBlock =
-          child.tagName === 'pre' &&
-          Array.isArray(child.children) &&
-          child.children[0]?.tagName === 'code' &&
-          Array.isArray(child.children[0]?.properties?.className) &&
-          (child.children[0].properties.className as unknown[]).includes('language-math');
-
-        if (isMathDisplay || isMathCodeBlock) {
-          const rawLatex = getHastText(child).trim();
-          if (rawLatex) {
-            parent.children[i] = {
-              type: 'element',
-              tagName: 'div',
-              properties: { 'data-nvn-display-latex': rawLatex },
-              children: [child],
-            };
-            continue;
-          }
-        }
-        walk(child);
-      }
-    };
-    walk(tree);
-  };
-}
+const LazyRichMathMessage = lazy(() => import('./ai/RichMathMessage'));
 
 function buildLocalSubjectInstruction(subject: AiSubject): string {
   const latexRule =
@@ -121,69 +66,6 @@ function buildLocalSubjectInstruction(subject: AiSubject): string {
         latexRule
       );
   }
-}
-
-function RichMathMessage({
-  text,
-  darkMode,
-  insertFormulaLabel,
-  onInsertFormula,
-}: {
-  text: string;
-  darkMode: boolean;
-  insertFormulaLabel: string;
-  onInsertFormula: (latex: string) => void;
-}) {
-  const normalized = useMemo(() => normalizeLatexDelimiters(text), [text]);
-
-  return (
-    <div dir="auto" className="nvn-ai-markdown caret-transparent select-text text-xs leading-relaxed break-words">
-      <ReactMarkdown
-        remarkPlugins={[[remarkGfm, { singleTilde: false }], remarkMath]}
-        rehypePlugins={[
-          rehypeWrapDisplayMath as never,
-          [rehypeKatex, { strict: 'ignore', throwOnError: false }],
-        ]}
-        components={{
-          div({ children, ...props }) {
-            const latex = (props as Record<string, unknown>)['data-nvn-display-latex'];
-            if (typeof latex === 'string' && latex.trim()) {
-              return (
-                <div
-                  className={`my-2 rounded-xl border px-2.5 py-2 ${
-                    darkMode
-                      ? 'border-white/10 bg-white/[0.04]'
-                      : 'border-black/8 bg-black/[0.025]'
-                  }`}
-                >
-                  <div dir="ltr" className="overflow-x-auto py-0.5">
-                    {children}
-                  </div>
-                  <div className="mt-1 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => onInsertFormula(latex)}
-                      className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                        darkMode
-                          ? 'bg-blue-500/20 text-blue-300 hover:bg-blue-500/30'
-                          : 'bg-blue-50 text-blue-600 hover:bg-blue-100'
-                      }`}
-                    >
-                      <PlusCircle className="h-2.5 w-2.5" />
-                      <span>{insertFormulaLabel}</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            }
-            return <div {...props}>{children}</div>;
-          },
-        }}
-      >
-        {normalized}
-      </ReactMarkdown>
-    </div>
-  );
 }
 
 function extractOpenAiChunkText(raw: unknown): string {
@@ -502,11 +384,20 @@ export function AiAssistantDrawer() {
           : null;
       const attachedBase64 = manualSnipBase64 || autoBoardBase64 || undefined;
 
-      if (isLocalMode) {
-        const localBase = (aiConfig.localBaseUrl || 'http://localhost:11434/v1')
-          .trim()
-          .replace(/\/+$/, '');
-        const localModel = aiConfig.localModel.trim() || 'gemma4';
+      const useDirectClientCall = isLocalMode || aiConfig.mode === 'byok';
+      if (useDirectClientCall) {
+        const directBase = isLocalMode
+          ? (aiConfig.localBaseUrl || 'http://localhost:11434/v1').trim().replace(/\/+$/, '')
+          : (aiConfig.byokBaseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
+        const directModel = isLocalMode
+          ? aiConfig.localModel.trim() || 'gemma4'
+          : aiConfig.byokModel.trim() || 'nvidia/nemotron-3-ultra-550b-a55b:free';
+        const directHeaders: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (!isLocalMode && aiConfig.byokApiKey.trim()) {
+          directHeaders.Authorization = `Bearer ${aiConfig.byokApiKey.trim()}`;
+        }
         const historyMessages = priorMessages.map((m) => ({
           role: m.role === 'model' ? ('assistant' as const) : ('user' as const),
           content: m.text,
@@ -530,11 +421,11 @@ export function AiAssistantDrawer() {
           ? `${buildLocalSubjectInstruction(targetSubject)}\n\nCURRENT WHITEBOARD CONTEXT:\n${boardCtxText}`
           : buildLocalSubjectInstruction(targetSubject);
 
-        const res = await fetch(`${localBase}/chat/completions`, {
+        const res = await fetch(`${directBase}/chat/completions`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: directHeaders,
           body: JSON.stringify({
-            model: localModel,
+            model: directModel,
             messages: [
               { role: 'system', content: localSystemPrompt },
               ...historyMessages,
@@ -551,7 +442,7 @@ export function AiAssistantDrawer() {
           const reader = res.body.getReader();
           const decoder = new TextDecoder('utf-8');
           let buffer = '';
-          let activeModel = localModel;
+          let activeModel = directModel;
 
           try {
             while (true) {
@@ -605,7 +496,7 @@ export function AiAssistantDrawer() {
           if (!res.ok || !reply) {
             setSubjectError(
               targetSubject,
-              data.error?.message || `Local model request failed (${res.status})`
+              data.error?.message || `AI provider request failed (${res.status})`
             );
           } else {
             const elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
@@ -613,7 +504,7 @@ export function AiAssistantDrawer() {
               targetSubject,
               modelMsgId,
               reply,
-              data.model || localModel,
+              data.model || directModel,
               elapsedSec,
               true
             );
@@ -624,17 +515,6 @@ export function AiAssistantDrawer() {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
         };
-        if (aiConfig.mode === 'byok') {
-          if (aiConfig.byokBaseUrl.trim()) {
-            headers['x-ai-base-url'] = aiConfig.byokBaseUrl.trim();
-          }
-          if (aiConfig.byokModel.trim()) {
-            headers['x-ai-model'] = aiConfig.byokModel.trim();
-          }
-          if (aiConfig.byokApiKey.trim()) {
-            headers['x-ai-api-key'] = aiConfig.byokApiKey.trim();
-          }
-        }
 
         const res = await fetch('/api/ai/ask', {
           method: 'POST',
@@ -1093,12 +973,20 @@ export function AiAssistantDrawer() {
                 />
               )}
 
-              <RichMathMessage
-                text={msg.text}
-                darkMode={darkMode}
-                insertFormulaLabel={t.ai.insertFormula}
-                onInsertFormula={insertFormulaToBoard}
-              />
+              <Suspense
+                fallback={
+                  <div className="whitespace-pre-wrap text-xs leading-relaxed">
+                    {msg.text}
+                  </div>
+                }
+              >
+                <LazyRichMathMessage
+                  text={msg.text}
+                  darkMode={darkMode}
+                  insertFormulaLabel={t.ai.insertFormula}
+                  onInsertFormula={insertFormulaToBoard}
+                />
+              </Suspense>
 
               {msg.role === 'model' && (
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5 border-t border-black/5 pt-1.5 dark:border-white/5">
@@ -1190,6 +1078,19 @@ export function AiAssistantDrawer() {
                 {act.label}
               </button>
             ))}
+          </div>
+        )}
+
+        {!isLocalMode && (aiSnippedImage || (readBoardContext && boardSummary.visualCount > 0)) && (
+          <div
+            className={`mb-2 flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10.5px] ${
+              darkMode
+                ? 'bg-amber-500/10 text-amber-300'
+                : 'bg-amber-50 text-amber-700'
+            }`}
+          >
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+            <span>{t.ai.privacyNotice}</span>
           </div>
         )}
 

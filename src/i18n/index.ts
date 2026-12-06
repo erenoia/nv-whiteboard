@@ -157,6 +157,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore
     }
+    document.documentElement.dir = next === 'ar' ? 'rtl' : 'ltr';
+    document.documentElement.lang = next;
     setCode(next);
   }, []);
 

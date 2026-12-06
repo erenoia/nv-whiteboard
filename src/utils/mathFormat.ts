@@ -262,7 +262,7 @@ export function normalizeLatexDelimiters(markdown: string): string {
         .map((part, pIdx) => {
           if (pIdx % 2 === 1) return part;
           return part.replace(
-            /((?:\([^()\n]+\)|[A-Za-z0-9\u0370-\u03FFπ]+))\^(\{[^{}\n]+\}|\([^()\n]+\)|[+\-]?[A-Za-z0-9]+)/g,
+            /((?:\([^()\n]+\)|[A-Za-z0-9\u0370-\u03FFπ]+))\^(\{[^{}\n]+\}|\([^()\n]+\)|[+-]?[A-Za-z0-9]+)/g,
             (_m, base: string, rawExp: string) => {
               let exp = rawExp.trim();
               if (exp.startsWith('{') && exp.endsWith('}')) {

@@ -75,6 +75,7 @@ export const ar = {
     emptyPrompt: 'اسأل في الرياضيات أو الفيزياء أو التقط معادلة من السبورة.',
     byokActive: 'مفتاح API مخصص',
     localActive: 'محلي (سطح المكتب)',
+    privacyNotice: 'تنبيه: سيتم إرسال صورة اللوحة والنصوص إلى مزود ذكاء اصطناعي خارجي.',
     subjects: {
       general: 'عام',
       math: 'رياضيات',

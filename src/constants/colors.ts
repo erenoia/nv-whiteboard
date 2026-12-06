@@ -89,9 +89,9 @@ export function hsvToRgb(h: number, s: number, v: number): [number, number, numb
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
   const m = v - c;
 
-  let r1 = 0;
-  let g1 = 0;
-  let b1 = 0;
+  let r1: number;
+  let g1: number;
+  let b1: number;
 
   if (hue < 60) [r1, g1, b1] = [c, x, 0];
   else if (hue < 120) [r1, g1, b1] = [x, c, 0];

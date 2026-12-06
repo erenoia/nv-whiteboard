@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Calculator,
@@ -159,7 +159,11 @@ export function FloatingToolbar() {
   const { t, format } = useTranslation();
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [maxPinned, setMaxPinned] = useState(() => getMaxPinnedTools());
+  const [popoverLeft, setPopoverLeft] = useState<number | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const anchorRefs = useRef<Record<string, HTMLElement | null>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeTool = useWhiteboardStore((s) => s.activeTool);
@@ -356,6 +360,62 @@ export function FloatingToolbar() {
   const ActiveShapeIcon = shapeIcons[activeShapeKind] ?? Square;
 
   const openInkSlotId = PEN_SLOT_IDS.find((id) => openPopover === id) ?? null;
+  const hasToolbarPopover = Boolean(
+    openInkSlotId ||
+      isEraserPopoverOpen ||
+      isShapePopoverOpen ||
+      isA4FramePopoverOpen ||
+      isStampsPopoverOpen ||
+      isMoreToolsOpen
+  );
+
+  const updatePopoverPosition = useCallback(() => {
+    if (!openPopover || !toolbarRef.current) {
+      setPopoverLeft(null);
+      return;
+    }
+    const anchor =
+      anchorRefs.current[openPopover] ??
+      (openPopover === 'stamps' || openPopover === 'a4-frame'
+        ? anchorRefs.current['more-tools']
+        : null);
+    if (!anchor) {
+      setPopoverLeft(null);
+      return;
+    }
+    const toolbarRect = toolbarRef.current.getBoundingClientRect();
+    const anchorRect = anchor.getBoundingClientRect();
+    const desiredCenter = anchorRect.left + anchorRect.width / 2 - toolbarRect.left;
+    const popWidth = popoverRef.current?.getBoundingClientRect().width ?? 0;
+
+    if (popWidth > 0) {
+      const halfW = popWidth / 2;
+      const minLeft = 8 - toolbarRect.left + halfW;
+      const maxLeft = window.innerWidth - 8 - toolbarRect.left - halfW;
+      const clamped =
+        minLeft <= maxLeft
+          ? Math.max(minLeft, Math.min(maxLeft, desiredCenter))
+          : window.innerWidth / 2 - toolbarRect.left;
+      setPopoverLeft(clamped);
+    } else {
+      setPopoverLeft(desiredCenter);
+    }
+  }, [openPopover]);
+
+  useLayoutEffect(() => {
+    updatePopoverPosition();
+  }, [updatePopoverPosition]);
+
+  useEffect(() => {
+    if (!hasToolbarPopover) return;
+    const navEl = navRef.current;
+    navEl?.addEventListener('scroll', updatePopoverPosition, { passive: true });
+    window.addEventListener('resize', updatePopoverPosition);
+    return () => {
+      navEl?.removeEventListener('scroll', updatePopoverPosition);
+      window.removeEventListener('resize', updatePopoverPosition);
+    };
+  }, [hasToolbarPopover, updatePopoverPosition]);
 
   return (
     <div
@@ -364,123 +424,123 @@ export function FloatingToolbar() {
       className="pointer-events-auto fixed left-1/2 z-30 -translate-x-1/2"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* Popovers rendered outside the horizontally scrollable <nav> so overflow-x-auto never clips them */}
-      {openInkSlotId && (
-        <div className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2">
-          <InkSettingsPopover
-            slot={inkSlots[openInkSlotId]}
-            darkMode={darkMode}
-            onUpdate={(patch) => updateInkSlot(openInkSlotId, patch)}
-          />
-        </div>
-      )}
-
-      {isEraserPopoverOpen && (
-        <div className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2">
-          <EraserSettingsPopover
-            mode={eraserMode}
-            size={eraserSize}
-            darkMode={darkMode}
-            onModeChange={setEraserMode}
-            onSizeChange={setEraserSize}
-          />
-        </div>
-      )}
-
-      {isShapePopoverOpen && (
+      {/* Popovers rendered outside the horizontally scrollable <nav> and anchored above the active button */}
+      {hasToolbarPopover && (
         <div
-          className={`absolute bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl ${
-            darkMode
-              ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
-              : 'border-zinc-200/90 bg-white/95 text-zinc-800'
-          }`}
+          ref={popoverRef}
+          style={popoverLeft !== null ? { left: `${popoverLeft}px` } : undefined}
+          className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2"
         >
-          {(['rect', 'ellipse', 'triangle', 'line', 'arrow'] as const).map((kind) => {
-            const Icon = shapeIcons[kind];
-            const label = t.shapes[kind];
-            const isSelected = activeShapeKind === kind;
-            return (
+          {openInkSlotId && (
+            <InkSettingsPopover
+              slot={inkSlots[openInkSlotId]}
+              darkMode={darkMode}
+              onUpdate={(patch) => updateInkSlot(openInkSlotId, patch)}
+            />
+          )}
+
+          {isEraserPopoverOpen && (
+            <EraserSettingsPopover
+              mode={eraserMode}
+              size={eraserSize}
+              darkMode={darkMode}
+              onModeChange={setEraserMode}
+              onSizeChange={setEraserSize}
+            />
+          )}
+
+          {isShapePopoverOpen && (
+            <div
+              className={`flex items-center gap-1 rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl ${
+                darkMode
+                  ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+                  : 'border-zinc-200/90 bg-white/95 text-zinc-800'
+              }`}
+            >
+              {(['rect', 'ellipse', 'triangle', 'line', 'arrow'] as const).map((kind) => {
+                const Icon = shapeIcons[kind];
+                const label = t.shapes[kind];
+                const isSelected = activeShapeKind === kind;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setActiveShapeKind(kind);
+                      closePopover();
+                    }}
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
+                      isSelected ? activeBtn : inactiveBtn
+                    }`}
+                  >
+                    <Icon className="h-[18px] w-[18px]" />
+                  </button>
+                );
+              })}
+              <div
+                className={`mx-0.5 h-5 w-px ${darkMode ? 'bg-zinc-700' : 'bg-zinc-200'}`}
+                aria-hidden="true"
+              />
               <button
-                key={kind}
                 type="button"
-                title={label}
-                aria-label={label}
-                aria-pressed={isSelected}
-                onClick={() => {
-                  setActiveShapeKind(kind);
-                  closePopover();
-                }}
-                className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                  isSelected ? activeBtn : inactiveBtn
-                }`}
+                title={t.pinnableTools.stamps}
+                aria-label={t.pinnableTools.stamps}
+                onClick={() => togglePopover('stamps')}
+                className={`flex h-9 items-center gap-1 rounded-xl px-2 text-xs font-medium transition-colors ${inactiveBtn}`}
               >
-                <Icon className="h-[18px] w-[18px]" />
+                <Shapes className="h-4 w-4" />
+                <span className="hidden sm:inline">{t.pinnableTools.stamps}</span>
               </button>
-            );
-          })}
-          <div
-            className={`mx-0.5 h-5 w-px ${darkMode ? 'bg-zinc-700' : 'bg-zinc-200'}`}
-            aria-hidden="true"
-          />
-          <button
-            type="button"
-            title={t.pinnableTools.stamps}
-            aria-label={t.pinnableTools.stamps}
-            onClick={() => togglePopover('stamps')}
-            className={`flex h-9 items-center gap-1 rounded-xl px-2 text-xs font-medium transition-colors ${inactiveBtn}`}
-          >
-            <Shapes className="h-4 w-4" />
-            <span className="hidden sm:inline">{t.pinnableTools.stamps}</span>
-          </button>
-        </div>
-      )}
+            </div>
+          )}
 
-      {isA4FramePopoverOpen && (
-        <div
-          className={`absolute bottom-14 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl ${
-            darkMode
-              ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
-              : 'border-zinc-200/90 bg-white/95 text-zinc-800'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => placeA4Frame('portrait')}
-            className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${inactiveBtn}`}
-          >
-            <Frame className="h-3.5 w-3.5" />
-            <span>{t.a4Frame.portrait}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => placeA4Frame('landscape')}
-            className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${inactiveBtn}`}
-          >
-            <Frame className="h-3.5 w-3.5 rotate-90" />
-            <span>{t.a4Frame.landscape}</span>
-          </button>
-        </div>
-      )}
+          {isA4FramePopoverOpen && (
+            <div
+              className={`flex items-center gap-1.5 rounded-2xl border p-1.5 shadow-xl backdrop-blur-xl ${
+                darkMode
+                  ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+                  : 'border-zinc-200/90 bg-white/95 text-zinc-800'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => placeA4Frame('portrait')}
+                className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${inactiveBtn}`}
+              >
+                <Frame className="h-3.5 w-3.5" />
+                <span>{t.a4Frame.portrait}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => placeA4Frame('landscape')}
+                className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium whitespace-nowrap transition-colors ${inactiveBtn}`}
+              >
+                <Frame className="h-3.5 w-3.5 rotate-90" />
+                <span>{t.a4Frame.landscape}</span>
+              </button>
+            </div>
+          )}
 
-      {isStampsPopoverOpen && (
-        <div className="absolute bottom-14 left-1/2 z-40 -translate-x-1/2">
-          <StampsPopover
-            darkMode={darkMode}
-            activeStampId={activeStampId}
-            activeToolIsStamp={activeTool === 'stamp'}
-            onSelectStamp={(id) => setActiveStampId(id)}
-          />
-        </div>
-      )}
+          {isStampsPopoverOpen && (
+            <StampsPopover
+              darkMode={darkMode}
+              activeStampId={activeStampId}
+              activeToolIsStamp={activeTool === 'stamp'}
+              onSelectStamp={(id) => setActiveStampId(id)}
+            />
+          )}
 
-      {isMoreToolsOpen && (
-        <div
-          className={`absolute bottom-14 left-1/2 z-40 w-72 max-w-[calc(100vw-1.5rem)] -translate-x-1/2 overflow-x-hidden rounded-2xl border p-2 shadow-xl backdrop-blur-xl ${
-            darkMode
-              ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
-              : 'border-zinc-200/90 bg-white/95 text-zinc-800'
-          }`}
-        >
+          {isMoreToolsOpen && (
+            <div
+              className={`w-72 max-w-[calc(100vw-1.5rem)] overflow-x-hidden rounded-2xl border p-2 shadow-xl backdrop-blur-xl ${
+                darkMode
+                  ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
+                  : 'border-zinc-200/90 bg-white/95 text-zinc-800'
+              }`}
+            >
           <div className="mb-1.5 flex items-center justify-between px-2 pt-0.5">
             <span className="text-xs font-semibold">{t.pinnableTools.title}</span>
             <span
@@ -573,6 +633,8 @@ export function FloatingToolbar() {
             })}
           </div>
         </div>
+          )}
+        </div>
       )}
 
       {confirmClearOpen && (
@@ -620,6 +682,7 @@ export function FloatingToolbar() {
       )}
 
       <nav
+        ref={navRef}
         aria-label={t.aria.toolbar}
         className={`flex max-w-[calc(100vw-1rem)] flex-nowrap items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-2xl border px-1.5 py-1 shadow-lg backdrop-blur-xl transition-colors sm:gap-1 sm:px-2 ${
           darkMode
@@ -653,6 +716,9 @@ export function FloatingToolbar() {
             <div key={slotId} className="relative shrink-0">
 
               <button
+                ref={(el) => {
+                  anchorRefs.current[slotId] = el;
+                }}
                 type="button"
                 title={label}
                 aria-label={label}
@@ -689,6 +755,9 @@ export function FloatingToolbar() {
         {/* Dual-Mode Eraser */}
         <div className="relative shrink-0">
           <button
+            ref={(el) => {
+              anchorRefs.current.eraser = el;
+            }}
             type="button"
             title={t.tools.eraser}
             aria-label={t.tools.eraser}
@@ -743,6 +812,9 @@ export function FloatingToolbar() {
         {/* Shapes */}
         <div className="relative shrink-0">
           <button
+            ref={(el) => {
+              anchorRefs.current.shape = el;
+            }}
             type="button"
             title={t.tools.shape}
             aria-label={t.tools.shape}
@@ -794,6 +866,9 @@ export function FloatingToolbar() {
           return (
             <button
               key={toolId}
+              ref={(el) => {
+                anchorRefs.current[toolId] = el;
+              }}
               type="button"
               title={meta.label}
               aria-label={meta.label}
@@ -815,6 +890,9 @@ export function FloatingToolbar() {
         {/* More Tools Tray (+ button with Pin toggles) */}
         <div className="relative shrink-0">
           <button
+            ref={(el) => {
+              anchorRefs.current['more-tools'] = el;
+            }}
             type="button"
             title={t.tools.moreTools}
             aria-label={t.tools.moreTools}

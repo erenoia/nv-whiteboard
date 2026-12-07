@@ -1,5 +1,5 @@
-import { ArrowLeft, Moon, ShieldCheck, Sun } from 'lucide-react';
-import { useTranslation } from '../i18n';
+import { ArrowLeft, Globe, Moon, ShieldCheck, Sun } from 'lucide-react';
+import { LOCALE_OPTIONS, useTranslation, type SupportedLocale } from '../i18n';
 import { useWhiteboardStore } from '../store/whiteboardStore';
 import { AppLogo } from './AppLogo';
 
@@ -8,7 +8,7 @@ interface PrivacyViewProps {
 }
 
 export function PrivacyView({ onBack }: PrivacyViewProps) {
-  const { t } = useTranslation();
+  const { t, locale, setLocale } = useTranslation();
   const theme = useWhiteboardStore((s) => s.theme);
   const toggleTheme = useWhiteboardStore((s) => s.toggleTheme);
   const darkMode = theme === 'dark';
@@ -63,19 +63,41 @@ export function PrivacyView({ onBack }: PrivacyViewProps) {
           <AppLogo darkMode={darkMode} className="hidden sm:inline-flex" />
         </div>
 
-        <button
-          type="button"
-          title={darkMode ? t.background.lightMode : t.background.darkMode}
-          aria-label={darkMode ? t.background.lightMode : t.background.darkMode}
-          onClick={toggleTheme}
-          className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
-            darkMode
-              ? 'border-zinc-700 bg-zinc-800/80 text-amber-300 hover:bg-zinc-700'
-              : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
-          }`}
-        >
-          {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="relative flex items-center">
+            <Globe className="pointer-events-none absolute start-2.5 h-3.5 w-3.5 opacity-60" />
+            <select
+              value={locale}
+              aria-label={t.settings.language}
+              onChange={(e) => setLocale(e.target.value as SupportedLocale)}
+              className={`h-9 cursor-pointer rounded-full border py-0 pe-3 ps-7 text-xs font-medium leading-9 outline-none transition-colors ${
+                darkMode
+                  ? 'border-zinc-700 bg-zinc-800/80 text-zinc-200 hover:bg-zinc-700'
+                  : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
+              }`}
+            >
+              {LOCALE_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.nativeLabel}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            title={darkMode ? t.background.lightMode : t.background.darkMode}
+            aria-label={darkMode ? t.background.lightMode : t.background.darkMode}
+            onClick={toggleTheme}
+            className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
+              darkMode
+                ? 'border-zinc-700 bg-zinc-800/80 text-amber-300 hover:bg-zinc-700'
+                : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100'
+            }`}
+          >
+            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+        </div>
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 py-8 sm:px-6">

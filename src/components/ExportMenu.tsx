@@ -76,74 +76,96 @@ export function ExportMenu() {
       });
 
     const onPointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-canvas-surface="true"]')) {
+        return;
+      }
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
+    const onDismissMenus = () => setOpen(false);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
 
     window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('erenoia-dismiss-menus', onDismissMenus);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       cancelled = true;
       window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('erenoia-dismiss-menus', onDismissMenus);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, activeBoardTitle, activeBoardPinned, activeBoardTags, background, theme, camera, elements]);
 
   const handleExportImage = async (format: 'webp' | 'png') => {
     setStatusMessage(null);
-    const blob = await exportBoardImageBlob(elements, {
-      format,
-      transparentBg,
-      theme,
-    });
-    if (!blob) {
+    try {
+      const blob = await exportBoardImageBlob(elements, {
+        format,
+        transparentBg,
+        theme,
+      });
+      if (!blob) {
+        setStatusMessage(t.exportMenu.emptyBoard);
+        return;
+      }
+      triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.${format}`);
+      setOpen(false);
+    } catch {
       setStatusMessage(t.exportMenu.emptyBoard);
-      return;
     }
-    triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.${format}`);
-    setOpen(false);
   };
 
   const handleExportPdf = async () => {
     setStatusMessage(null);
-    const blob = await exportBoardPdfBlob(elements, theme);
-    if (!blob) {
+    try {
+      const blob = await exportBoardPdfBlob(elements, theme);
+      if (!blob) {
+        setStatusMessage(t.exportMenu.emptyBoard);
+        return;
+      }
+      triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.pdf`);
+      setOpen(false);
+    } catch {
       setStatusMessage(t.exportMenu.emptyBoard);
-      return;
     }
-    triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.pdf`);
-    setOpen(false);
   };
 
   const handleExportSvg = async () => {
     setStatusMessage(null);
-    const blob = await exportBoardSvgBlob(elements, { theme, transparentBg });
-    if (!blob) {
+    try {
+      const blob = await exportBoardSvgBlob(elements, { theme, transparentBg });
+      if (!blob) {
+        setStatusMessage(t.exportMenu.emptyBoard);
+        return;
+      }
+      triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.svg`);
+      setOpen(false);
+    } catch {
       setStatusMessage(t.exportMenu.emptyBoard);
-      return;
     }
-    triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.svg`);
-    setOpen(false);
   };
 
   const handleExportGzip = async () => {
     setStatusMessage(null);
-    const bytes = await compressBoardToGzip({
-      title: activeBoardTitle,
-      background,
-      theme,
-      camera,
-      pinned: activeBoardPinned,
-      tags: activeBoardTags,
-      elements,
-    });
-    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/gzip' });
-    triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.vn.gz`);
-    setOpen(false);
+    try {
+      const bytes = await compressBoardToGzip({
+        title: activeBoardTitle,
+        background,
+        theme,
+        camera,
+        pinned: activeBoardPinned,
+        tags: activeBoardTags,
+        elements,
+      });
+      const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/gzip' });
+      triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.vn.gz`);
+      setOpen(false);
+    } catch {
+      setStatusMessage(t.exportMenu.importError);
+    }
   };
 
   const handleImportGzip = async (file: File | undefined) => {
@@ -250,7 +272,7 @@ export function ExportMenu() {
 
             <button
               type="button"
-              onClick={handleExportSvg}
+              onClick={() => void handleExportSvg()}
               className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
                 darkMode
                   ? 'bg-zinc-800/80 text-zinc-200 hover:bg-zinc-800'

@@ -761,9 +761,10 @@ export function CanvasStage() {
     };
     registerImageReadyCallback(refreshReady);
     registerFormulaReadyCallback(refreshReady);
-    const cancelActiveToolGesture = () => {
+    const cancelActiveToolGesture = (fallbackTool?: ToolId) => {
       if (gestureModeRef.current === 'tool') {
-        const dragTool = activeDragToolIdRef.current ?? useWhiteboardStore.getState().activeTool;
+        const dragTool =
+          activeDragToolIdRef.current ?? fallbackTool ?? useWhiteboardStore.getState().activeTool;
         toolRegistry.get(dragTool)?.onPointerCancel(toolContextRef.current);
         activeDragToolIdRef.current = null;
         activeToolPointerIdRef.current = null;
@@ -776,16 +777,7 @@ export function CanvasStage() {
 
     const unsub = useWhiteboardStore.subscribe((state, prevState) => {
       if (state.activeTool !== prevState.activeTool) {
-        if (gestureModeRef.current === 'tool') {
-          const dragTool = activeDragToolIdRef.current ?? prevState.activeTool;
-          toolRegistry.get(dragTool)?.onPointerCancel(toolContextRef.current);
-          activeDragToolIdRef.current = null;
-          activeToolPointerIdRef.current = null;
-          gestureModeRef.current = 'idle';
-          setIsPanDragging(false);
-          isHighlighterDraggingRef.current = false;
-          isAreaEraserDraggingRef.current = false;
-        }
+        cancelActiveToolGesture(prevState.activeTool);
         toolRegistry.get(prevState.activeTool)?.clearCursor?.();
       }
       if (
@@ -798,7 +790,6 @@ export function CanvasStage() {
       }
       scheduleRender();
     });
-    void cancelActiveToolGesture;
     scheduleRender();
     return () => {
       unsub();
@@ -1121,6 +1112,18 @@ export function CanvasStage() {
       document.querySelector('[data-dismiss-on-canvas-click="true"]') !== null;
     useWhiteboardStore.getState().closePopover();
     if (hadOpenMenu) {
+      window.dispatchEvent(new CustomEvent('erenoia-dismiss-menus'));
+      const rect = canvas.getBoundingClientRect();
+      activePointersRef.current.set(e.pointerId, {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+        pointerType: e.pointerType,
+      });
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Some synthetic events may not support capture
+      }
       gestureModeRef.current = 'wait-release';
       return;
     }
@@ -1430,6 +1433,7 @@ export function CanvasStage() {
     >
       <canvas
         ref={canvasRef}
+        data-canvas-surface="true"
         aria-label={t.aria.canvas}
         style={{ touchAction: 'none' }}
         className={`block h-full w-full touch-none select-none ${cursorClass}`}

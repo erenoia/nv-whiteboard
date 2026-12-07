@@ -48,6 +48,9 @@ export function TopControls({ onOpenTips }: { onOpenTips?: () => void }) {
   useEffect(() => {
     if (!settingsOpen) return;
     const onPointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-canvas-surface="true"]')) {
+        return;
+      }
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         closePopover();
       }
@@ -198,7 +201,7 @@ export function TopControls({ onOpenTips }: { onOpenTips?: () => void }) {
         {settingsOpen && (
           <div
             dir={dir}
-            className={`absolute top-11 right-0 z-40 max-h-[75dvh] w-64 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border p-3 shadow-xl backdrop-blur-xl ${
+            className={`fixed top-[5.75rem] right-3 left-3 z-40 mx-auto max-h-[75dvh] w-64 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-2xl border p-3 shadow-xl backdrop-blur-xl sm:absolute sm:top-11 sm:right-0 sm:left-auto sm:mx-0 ${
               darkMode
                 ? 'border-zinc-700/80 bg-zinc-900/95 text-zinc-100'
                 : 'border-zinc-200/90 bg-white/95 text-zinc-800'

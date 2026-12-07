@@ -228,16 +228,22 @@ export function FloatingToolbar() {
       }
     };
     const onPointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('[data-canvas-surface="true"]')) {
+        return;
+      }
       if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
         closePopover();
         setConfirmClearOpen(false);
       }
     };
+    const onDismissMenus = () => setConfirmClearOpen(false);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('erenoia-dismiss-menus', onDismissMenus);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('erenoia-dismiss-menus', onDismissMenus);
     };
   }, [closePopover]);
 

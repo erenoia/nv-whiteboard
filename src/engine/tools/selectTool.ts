@@ -338,18 +338,30 @@ export class SelectTool implements ToolHandler {
       const scaleX = newW / origW;
       const scaleY = newH / origH;
 
-      const transformed = this.initialSelected.map((el) =>
-        el.locked
-          ? el
-          : elementRegistry.transform(el, {
-              dx: 0,
-              dy: 0,
-              originX,
-              originY,
-              scaleX,
-              scaleY,
-            })
-      );
+      const selectedIdSet = new Set(this.initialSelected.filter((e) => !e.locked).map((e) => e.id));
+      const transformed = this.initialSelected.map((el) => {
+        if (el.locked) return el;
+        let next = elementRegistry.transform(el, {
+          dx: 0,
+          dy: 0,
+          originX,
+          originY,
+          scaleX,
+          scaleY,
+        });
+        if (next.type === 'shape' && (next.shape === 'line' || next.shape === 'arrow')) {
+          const keepStart = Boolean(next.startBinding && selectedIdSet.has(next.startBinding.elementId));
+          const keepEnd = Boolean(next.endBinding && selectedIdSet.has(next.endBinding.elementId));
+          if ((next.startBinding && !keepStart) || (next.endBinding && !keepEnd)) {
+            next = {
+              ...next,
+              startBinding: keepStart ? next.startBinding : undefined,
+              endBinding: keepEnd ? next.endBinding : undefined,
+            };
+          }
+        }
+        return next;
+      });
       this.previewTransformed = transformed;
       this.setTransformPreviewAndHide(transformed, ctx);
       ctx.requestRender();

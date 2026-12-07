@@ -211,6 +211,8 @@ export async function preloadImageBitmaps(
           const remoteBlob = await remoteAssetFetcher(assetId);
           if (remoteBlob) {
             const bmp = await createImageBitmap(remoteBlob);
+            ephemeral.push(bmp);
+            bitmaps.set(assetId, bmp);
             await saveAssetRecord({
               id: assetId,
               blob: remoteBlob,
@@ -218,8 +220,6 @@ export async function preloadImageBitmaps(
               height: bmp.height,
               updatedAt: Date.now(),
             });
-            bitmaps.set(assetId, bmp);
-            ephemeral.push(bmp);
             return;
           }
         }

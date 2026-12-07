@@ -23,6 +23,7 @@ import type { BoardRecord, SyncStatus } from '../storage/boardDb';
 import { decompressBoardFromGzip, getImportErrorMessage } from '../storage/compression';
 import { collectFilesFromDirectoryHandle } from '../storage/folderScanner';
 import { useWhiteboardStore } from '../store/whiteboardStore';
+import { isNativeCapacitor } from '../utils/apiBase';
 import { AppLogo } from './AppLogo';
 import { DriveConnectBanner, GallerySyncHeaderControls } from './SyncControls';
 
@@ -300,7 +301,7 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
             ref={folderInputRef}
             type="file"
             multiple
-            webkitdirectory=""
+            {...(isNativeCapacitor() ? {} : { webkitdirectory: '' })}
             className="hidden"
             onChange={(e) => {
               const list = e.target.files ? Array.from(e.target.files) : [];
@@ -327,7 +328,7 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".gz,.vn.gz,.nvn.gz"
+            accept={isNativeCapacitor() ? undefined : '.gz,.vn.gz,.nvn.gz'}
             className="hidden"
             onChange={(e) => {
               void handleImportFile(e.target.files?.[0]);

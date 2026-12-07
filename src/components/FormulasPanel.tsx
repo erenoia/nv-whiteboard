@@ -6,6 +6,7 @@ import formulasData from '../data/formulas.json';
 import { createElementId } from '../engine';
 import { useTranslation } from '../i18n';
 import { useWhiteboardStore } from '../store/whiteboardStore';
+import { downloadBlob } from '../utils/downloadBlob';
 
 const LazyGraphPlotterContent = lazy(() =>
   import('./GraphPlotterContent').then((m) => ({ default: m.GraphPlotterContent }))
@@ -225,12 +226,7 @@ export function FormulasPanel() {
       formulas: customFormulas.length > 0 ? customFormulas : allFormulas.filter((f) => starredIds.has(f.id)),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'erenoia-formula-pack.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    void downloadBlob(blob, 'erenoia-formula-pack.json');
   };
 
   const handleImportPack = async (file: File | undefined) => {

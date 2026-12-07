@@ -9,17 +9,8 @@ import {
   getImportErrorMessage,
 } from '../storage/compression';
 import { useWhiteboardStore } from '../store/whiteboardStore';
-
-function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+import { isNativeCapacitor } from '../utils/apiBase';
+import { downloadBlob } from '../utils/downloadBlob';
 
 function sanitizeFilename(title: string): string {
   const cleaned = title
@@ -111,7 +102,7 @@ export function ExportMenu() {
         setStatusMessage(t.exportMenu.emptyBoard);
         return;
       }
-      triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.${format}`);
+      await downloadBlob(blob, `${sanitizeFilename(activeBoardTitle)}.${format}`);
       setOpen(false);
     } catch {
       setStatusMessage(t.exportMenu.emptyBoard);
@@ -126,7 +117,7 @@ export function ExportMenu() {
         setStatusMessage(t.exportMenu.emptyBoard);
         return;
       }
-      triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.pdf`);
+      await downloadBlob(blob, `${sanitizeFilename(activeBoardTitle)}.pdf`);
       setOpen(false);
     } catch {
       setStatusMessage(t.exportMenu.emptyBoard);
@@ -141,7 +132,7 @@ export function ExportMenu() {
         setStatusMessage(t.exportMenu.emptyBoard);
         return;
       }
-      triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.svg`);
+      await downloadBlob(blob, `${sanitizeFilename(activeBoardTitle)}.svg`);
       setOpen(false);
     } catch {
       setStatusMessage(t.exportMenu.emptyBoard);
@@ -161,7 +152,7 @@ export function ExportMenu() {
         elements,
       });
       const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/gzip' });
-      triggerBlobDownload(blob, `${sanitizeFilename(activeBoardTitle)}.vn.gz`);
+      await downloadBlob(blob, `${sanitizeFilename(activeBoardTitle)}.vn.gz`);
       setOpen(false);
     } catch {
       setStatusMessage(t.exportMenu.importError);
@@ -347,7 +338,7 @@ export function ExportMenu() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".gz,.vn.gz,.nvn.gz"
+              accept={isNativeCapacitor() ? undefined : '.gz,.vn.gz,.nvn.gz'}
               className="hidden"
               onChange={(e) => {
                 void handleImportGzip(e.target.files?.[0]);

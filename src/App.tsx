@@ -96,6 +96,35 @@ export function App() {
     };
   }, [loadGalleryBoards, flushAutoSave, setOnlineStatus]);
 
+  useEffect(() => {
+    const win = window as unknown as {
+      __erenoiaHandleAndroidBack?: () => boolean;
+    };
+    win.__erenoiaHandleAndroidBack = () => {
+      if (pathname === '/privacy') {
+        navigate('/');
+        return true;
+      }
+      if (tipsOpen) {
+        handleCloseTips();
+        return true;
+      }
+      const state = useWhiteboardStore.getState();
+      if (state.zenMode) {
+        state.setZenMode(false);
+        return true;
+      }
+      if (state.currentView === 'editor') {
+        void state.returnToGallery();
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete win.__erenoiaHandleAndroidBack;
+    };
+  }, [pathname, tipsOpen, navigate, handleCloseTips]);
+
   if (pathname === '/privacy') {
     return (
       <main dir={dir} className="h-[100dvh] w-screen overflow-hidden">

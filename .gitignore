@@ -7,3 +7,5 @@ dist
 *.local
 tsconfig.tsbuildinfo
 .DS_Store
+play-store-assets/*.aab
+play-store-assets/*.apk

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Cloud, LogOut, RefreshCw, WifiOff, X } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import { useWhiteboardStore } from '../store/whiteboardStore';
+import { isNativeCapacitor } from '../utils/apiBase';
 
 /**
  * Connectivity-aware header controls for GalleryView:
@@ -35,6 +36,10 @@ export function GallerySyncHeaderControls() {
     window.addEventListener('pointerdown', onPointerDown);
     return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [menuOpen]);
+
+  if (isNativeCapacitor() && driveAuthStatus !== 'signed_in') {
+    return null;
+  }
 
   if (!isOnline) {
     return (
@@ -215,7 +220,8 @@ export function DriveConnectBanner() {
   const darkMode = theme === 'dark';
 
   // CRITICAL: Never show Google sign-in modal, popup, or error when offline
-  if (!isOnline) {
+  // or inside native Capacitor WebView where web OAuth redirects are blocked.
+  if (!isOnline || isNativeCapacitor()) {
     return null;
   }
 

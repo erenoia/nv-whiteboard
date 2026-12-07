@@ -1,0 +1,9 @@
+android
+play-store-assets
+node_modules
+dist
+.git
+tests
+*.aab
+*.apk
+*.jks

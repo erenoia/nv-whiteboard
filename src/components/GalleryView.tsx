@@ -900,18 +900,32 @@ export function GalleryView({ onOpenPrivacy }: GalleryViewProps) {
             }`}
           >
             <span>{t.appName}</span>
-            <a
-              href="/privacy"
-              onClick={(e) => {
-                e.preventDefault();
-                onOpenPrivacy();
-              }}
-              className={`transition-colors hover:underline ${
-                darkMode ? 'hover:text-zinc-300' : 'hover:text-zinc-700'
-              }`}
-            >
-              {t.privacy.linkLabel}
-            </a>
+            <div className="flex items-center gap-4">
+              {!isNativeCapacitor() && (
+                <a
+                  href="https://github.com/erenoia/nv-whiteboard/releases/latest/download/Whiteboard-v1.0.0-release.apk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`transition-colors hover:underline ${
+                    darkMode ? 'hover:text-zinc-300' : 'hover:text-zinc-700'
+                  }`}
+                >
+                  Android APK
+                </a>
+              )}
+              <a
+                href="/privacy"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onOpenPrivacy();
+                }}
+                className={`transition-colors hover:underline ${
+                  darkMode ? 'hover:text-zinc-300' : 'hover:text-zinc-700'
+                }`}
+              >
+                {t.privacy.linkLabel}
+              </a>
+            </div>
           </footer>
         </div>
       </div>
